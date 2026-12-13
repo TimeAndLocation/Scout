@@ -1,0 +1,88 @@
+/* Formatting for Steam's store HTML (about section, requirements). */
+
+.steam-html {
+  color: var(--text-2);
+  line-height: 1.65;
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+}
+
+.steam-html h1,
+.steam-html h2,
+.steam-html .bb_tag {
+  display: block;
+  color: var(--text);
+  font-size: var(--text-lg);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  margin: 1.6em 0 0.5em;
+  text-transform: none;
+}
+
+.steam-html h2:first-child,
+.steam-html .bb_tag:first-child {
+  margin-top: 0;
+}
+
+.steam-html strong,
+.steam-html b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.steam-html ul,
+.steam-html ol {
+  padding-left: 1.3em;
+  margin: 0.6em 0;
+}
+
+.steam-html li {
+  margin: 0.25em 0;
+}
+
+.steam-html li::marker {
+  color: var(--text-3);
+}
+
+.steam-html img,
+.steam-html video {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-md);
+  margin: 1em 0;
+}
+
+.steam-html .bb_img_ctn {
+  display: block;
+}
+
+.steam-html p {
+  margin: 0.6em 0;
+}
+
+.steam-html a {
+  color: var(--accent-text);
+}
+
+.steam-html i {
+  color: var(--text-3);
+}
+
+/* Requirements blocks */
+.steam-html.reqs {
+  font-size: var(--text-sm);
+}
+
+.steam-html.reqs ul {
+  list-style: none;
+  padding: 0;
+}
+
+.steam-html.reqs .bb_ul {
+  margin-top: 0.4em;
+}
+
+.steam-html.reqs li {
+  margin: 0.4em 0;
+}

@@ -1,0 +1,263 @@
+import { useState, type ReactNode } from 'react'
+import { useLocation, useParams } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
+import { AlertTriangle, ExternalLink, PackageSearch } from 'lucide-react'
+import type { ForumTopic, GameDetails, GameSummary } from '@shared/types'
+import { api, errorInfo } from '@renderer/lib/api'
+import { decodeEntities, formatNumber } from '@renderer/lib/format'
+import { useSettings } from '@renderer/lib/settings'
+import { useAvailabilityCheck } from '@renderer/lib/useAvailability'
+import { AvailabilityPanel } from '@renderer/components/AvailabilityPanel'
+import { ScreenshotGallery } from '@renderer/components/ScreenshotGallery'
+import { SteamHtml } from '@renderer/components/SteamHtml'
+import { StatePanel } from '@renderer/components/ui'
+
+function platformList(p: GameDetails['platforms']): string {
+  return [p.windows && 'Windows', p.mac && 'macOS', p.linux && 'Linux'].filter(Boolean).join(', ')
+}
+
+function Hero({ image, fallback }: { image?: string; fallback?: string }): ReactNode {
+  const [failed, setFailed] = useState(false)
+  const src = !failed && image ? image : fallback
+  return (
+    <div className="hero" aria-hidden>
+      {src && (
+        <img
+          className={`hero-img${src === fallback ? ' blurred' : ''}`}
+          src={src}
+          alt=""
+          onError={() => setFailed(true)}
+        />
+      )}
+    </div>
+  )
+}
+
+export function GamePage(): ReactNode {
+  const { appId: rawId } = useParams()
+  const appId = Number(rawId)
+  const summary = (useLocation().state as { summary?: GameSummary } | null)?.summary
+  const { settings } = useSettings()
+
+  const details = useQuery({
+    queryKey: ['details', appId, settings.region],
+    queryFn: () => api.steam.details(appId),
+    enabled: Number.isInteger(appId),
+    staleTime: 30 * 60_000
+  })
+
+  const check = useAvailabilityCheck(`game:${appId}`)
+  const d = details.data
+  const name = d?.name ?? summary?.name ?? ''
+
+  const runGame = (): void => void check.run((id) => api.availability.checkGame(id, { appId, name }))
+  const runTopic = (t: ForumTopic): void =>
+    void check.run((id) => api.availability.checkTopic(id, { url: t.url, title: t.title, appId }))
+
+  if (details.isError) {
+    const err = errorInfo(details.error)
+    return (
+      <div className="page">
+        <StatePanel
+          icon={<AlertTriangle size={32} />}
+          title={err.code === 'NOT_FOUND' ? 'Store page unavailable' : "Couldn't load this game"}
+          actions={
+            <button className="btn" onClick={() => void details.refetch()}>
+              Try again
+            </button>
+          }
+        >
+          {err.message}
+        </StatePanel>
+      </div>
+    )
+  }
+
+  const review = d?.review ?? summary?.review
+  const price = d?.price ?? summary?.price
+  const running = check.state.status === 'running'
+
+  return (
+    <div>
+      <Hero key={appId} image={d?.heroImage} fallback={d?.headerImage ?? summary?.headerImage} />
+
+      <div className="page" style={{ paddingTop: 0 }}>
+        <div className="game-head">
+          {d || summary ? (
+            <img className="capsule" src={d?.headerImage ?? summary?.headerImage} alt="" />
+          ) : (
+            <div className="capsule skeleton" />
+          )}
+          <div>
+            {name ? <h1 className="game-title">{name}</h1> : <div className="skeleton" style={{ height: 36, width: 320 }} />}
+            <p className="game-byline">
+              {d ? (
+                <>
+                  {d.developers.length > 0 && <span>{d.developers.join(', ')}</span>}
+                  {d.publishers.length > 0 && d.publishers.join() !== d.developers.join() && (
+                    <span>{d.publishers.join(', ')}</span>
+                  )}
+                  {d.releaseDate.date && <span>{d.releaseDate.comingSoon ? `Coming ${d.releaseDate.date}` : d.releaseDate.date}</span>}
+                </>
+              ) : (
+                <span>{summary?.releaseDate ?? ' '}</span>
+              )}
+            </p>
+          </div>
+        </div>
+
+        <div className="action-bar">
+          <button className="btn primary lg" onClick={runGame} disabled={running || !name}>
+            <PackageSearch size={17} />
+            {running ? 'Checking…' : check.state.status === 'done' ? 'Check again' : 'Check availability'}
+          </button>
+          <button className="btn lg ghost" onClick={() => void api.openExternal(`https://store.steampowered.com/app/${appId}/`)}>
+            Steam page
+            <ExternalLink size={14} />
+          </button>
+
+          <div className="facts">
+            {review && review.tone !== 'none' && (
+              <div className="fact">
+                <span className="k">Reviews{review.count ? ` · ${formatNumber(review.count)}` : ''}</span>
+                <span className={`v ${review.tone}`}>
+                  {review.label}
+                  {review.percent !== undefined && ` · ${review.percent}%`}
+                </span>
+              </div>
+            )}
+            {d?.metacritic && (
+              <div className="fact">
+                <span className="k">Metacritic</span>
+                <span className="v num">{d.metacritic.score}</span>
+              </div>
+            )}
+            {price && (
+              <div className="fact">
+                <span className="k">Steam price</span>
+                <span className="v num">
+                  {price.final}
+                  {price.discountPercent ? ` (-${price.discountPercent}%)` : ''}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <AvailabilityPanel
+          state={check.state}
+          onRun={runGame}
+          onCancel={check.cancel}
+          onCheckTopic={runTopic}
+          searchHint={name}
+        />
+
+        {d ? (
+          <div className="game-body">
+            <div>
+              {d.shortDescription && <p className="lede">{decodeEntities(d.shortDescription)}</p>}
+              {d.screenshots.length > 0 && (
+                <section className="section">
+                  <ScreenshotGallery shots={d.screenshots} />
+                </section>
+              )}
+              {d.aboutHtml && (
+                <section className="section">
+                  <h2 className="section-title">About this game</h2>
+                  <SteamHtml html={d.aboutHtml} />
+                </section>
+              )}
+              {(d.requirements.minimum || d.requirements.recommended) && (
+                <section className="section">
+                  <h2 className="section-title">System requirements</h2>
+                  <div className="requirements">
+                    {d.requirements.minimum && <SteamHtml className="reqs" html={d.requirements.minimum} />}
+                    {d.requirements.recommended && <SteamHtml className="reqs" html={d.requirements.recommended} />}
+                  </div>
+                </section>
+              )}
+            </div>
+
+            <aside>
+              <div className="aside-block">
+                <h2 className="section-title">Details</h2>
+                <dl className="facts-list">
+                  {d.developers.length > 0 && (
+                    <>
+                      <dt>Developer</dt>
+                      <dd>{d.developers.join(', ')}</dd>
+                    </>
+                  )}
+                  {d.publishers.length > 0 && (
+                    <>
+                      <dt>Publisher</dt>
+                      <dd>{d.publishers.join(', ')}</dd>
+                    </>
+                  )}
+                  {d.releaseDate.date && (
+                    <>
+                      <dt>Release</dt>
+                      <dd>{d.releaseDate.date}</dd>
+                    </>
+                  )}
+                  <dt>Platforms</dt>
+                  <dd>{platformList(d.platforms) || 'Unknown'}</dd>
+                  {d.recommendations !== undefined && (
+                    <>
+                      <dt>Recommendations</dt>
+                      <dd className="num">{formatNumber(d.recommendations)}</dd>
+                    </>
+                  )}
+                  <dt>App ID</dt>
+                  <dd className="num">{d.appId}</dd>
+                </dl>
+              </div>
+
+              {d.genres.length > 0 && (
+                <div className="aside-block">
+                  <h2 className="section-title">Genres</h2>
+                  <div className="tag-list">
+                    {d.genres.map((g) => (
+                      <span key={g} className="tag">
+                        {g}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {d.categories.length > 0 && (
+                <div className="aside-block">
+                  <h2 className="section-title">Features</h2>
+                  <ul className="feature-list">
+                    {d.categories.slice(0, 10).map((c) => (
+                      <li key={c}>{c}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {d.website && (
+                <div className="aside-block">
+                  <button className="btn ghost sm" onClick={() => void api.openExternal(d.website!)}>
+                    Official website
+                    <ExternalLink size={12} />
+                  </button>
+                </div>
+              )}
+            </aside>
+          </div>
+        ) : (
+          <div className="game-body">
+            <div>
+              <div className="skeleton" style={{ height: 20, width: '80%' }} />
+              <div className="skeleton" style={{ height: 20, width: '60%', marginTop: 10 }} />
+              <div className="skeleton" style={{ aspectRatio: '16 / 9', marginTop: 32 }} />
+            </div>
+            <div className="skeleton" style={{ height: 220 }} />
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

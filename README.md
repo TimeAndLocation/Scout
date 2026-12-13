@@ -1,0 +1,51 @@
+# Scout
+
+A desktop app for browsing Steam games and checking whether cs.rin.ru has a build of them.
+
+- **Store.** A grid of Steam games with search, tag, price and sale filters. Click a game for a store-style page with the banner, description, screenshots and requirements.
+- **Check availability.** The button on a game page looks the game up on cs.rin.ru, lists the builds it finds with their download links, and compares each build against Steam's current build ID and patch notes.
+- **Forum search.** The manual mode. Search cs.rin.ru topics yourself, pick one, and check only that topic.
+- **Settings.** Dark, light or system theme, cs.rin.ru sign-in, Steam store region, and a switch for sample data.
+
+The cs.rin.ru scraper is not written yet. Until it is, "Use sample data" in Settings is on, and availability checks return generated example builds with example.com links. See [docs/HANDOFF-csrin.md](docs/HANDOFF-csrin.md).
+
+## Running it
+
+Requires Node 22 or newer.
+
+```bash
+npm install        # also downloads the Electron binary
+npm run dev        # app with hot reload
+npm run typecheck
+npm run build      # production bundle in out/
+npm run dist       # unpacked Windows app in dist/
+```
+
+If Electron fails to start with a missing binary error, run `node node_modules/electron/install.js`.
+
+## Layout
+
+```
+src/shared/        Types and the IPC contract used by every process
+src/main/          Electron main process
+  services/steam/  Steam store client (search, details, tags) and build info
+  availability/    Availability checker: service, version matching, providers
+    csrin/         cs.rin.ru browser session, login window, provider stub
+src/preload/       Exposes window.api to the UI
+src/renderer/      React UI (pages, components, styles)
+```
+
+All network requests run in the main process. The UI only talks to `window.api`, which is typed in `src/shared/ipc.ts`.
+
+## Data sources
+
+| What | Where |
+| --- | --- |
+| Grid and search | `store.steampowered.com/search/results` (HTML fragment, parsed with cheerio) |
+| Images and review scores | `api.steampowered.com/IStoreBrowseService/GetItems` |
+| Game page | `store.steampowered.com/api/appdetails` |
+| Tags | `store.steampowered.com/tagdata/populartags/english` |
+| Current build ID and branches | `api.steamcmd.net/v1/info/<appid>` |
+| Patch note titles | `ISteamNews/GetNewsForApp` |
+
+None of these need an API key.

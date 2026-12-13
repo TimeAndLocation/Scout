@@ -1,0 +1,10 @@
+appId: dev.local.scout
+productName: Scout
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+win:
+  target: dir
