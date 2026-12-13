@@ -4,30 +4,33 @@ import { ExternalLink, Newspaper, RefreshCw } from 'lucide-react'
 import { isUpdateKind, NEWS_LABEL } from '@shared/library'
 import type { GameNewsItem } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
-import { decodeEntities } from '@renderer/lib/format'
+import { decodeEntities, formatDay } from '@renderer/lib/format'
 import { Dialog } from './Dialog'
 import { SteamHtml } from './SteamHtml'
 import { Segmented, Spinner, StatePanel } from './ui'
 
 type Tab = 'all' | 'updates' | 'news'
 
-const monthLabel = (date: number): string => {
-  const d = new Date(date)
-  const now = new Date()
-  const days = (now.getTime() - d.getTime()) / 86_400_000
-  if (days < 7) return 'This week'
-  if (d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()) return 'This month'
-  return d.toLocaleDateString('en-US', { month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })
-}
+const monthLabel = (date: number): string => new Date(date).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
 
-const shortDate = (date: number): string =>
-  new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+const shortDate = (date: number): string => formatDay(date) ?? ''
 
-function NewsCard({ item, onOpen }: { item: GameNewsItem; onOpen(): void }): ReactNode {
+function NewsCard({ item, onOpen, eager = false }: { item: GameNewsItem; onOpen(): void; eager?: boolean }): ReactNode {
   const [broken, setBroken] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   return (
     <button className={`news-card${item.image && !broken ? '' : ' no-image'}`} onClick={onOpen}>
-      {item.image && !broken && <img src={item.image} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} />}
+      {item.image && !broken && (
+        <img
+          src={item.image}
+          alt=""
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
+          onError={() => setBroken(true)}
+          data-loaded={loaded}
+          onLoad={(event) => (event.currentTarget.naturalWidth < 16 ? setBroken(true) : setLoaded(true))}
+        />
+      )}
       <span className="news-text">
         <span className={`news-kind ${item.kind}`}>{NEWS_LABEL[item.kind]}</span>
         <strong>{decodeEntities(item.title)}</strong>
@@ -129,12 +132,12 @@ export function GameNews({ appId }: { appId: number }): ReactNode {
         </StatePanel>
       ) : (
         <>
-          {groups.map((group) => (
+          {groups.map((group, groupIndex) => (
             <div className="news-group" key={group.label}>
               <h3>{group.label}</h3>
               <div className="news-list">
-                {group.items.map((item) => (
-                  <NewsCard key={item.id} item={item} onOpen={() => setOpen(item)} />
+                {group.items.map((item, itemIndex) => (
+                  <NewsCard key={item.id} item={item} eager={groupIndex === 0 && itemIndex < 3} onOpen={() => setOpen(item)} />
                 ))}
               </div>
             </div>

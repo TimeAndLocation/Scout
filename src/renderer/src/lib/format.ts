@@ -11,6 +11,28 @@ export function formatDate(value: string | number | undefined): string | undefin
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+/**
+ * The one date rule for lists and facts: relative within a week ("2 days ago"),
+ * "Mar 4" earlier this year, "Mar 4, 2024" before that.
+ */
+export function formatDay(value: string | number | undefined): string | undefined {
+  if (value === undefined) return undefined
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return typeof value === 'string' ? value : undefined
+  const now = new Date()
+  const days = Math.round((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000)
+  if (days >= 0 && days < 7) return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : `${days} days ago`
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })
+}
+
+/** Shortens a Windows path in the middle so the drive and the last folders stay readable. */
+export function middlePath(path: string, keep = 2): string {
+  const sep = path.includes('\\') ? '\\' : '/'
+  const parts = path.split(sep).filter(Boolean)
+  if (parts.length <= keep + 2) return path
+  return [parts[0], '…', ...parts.slice(-keep)].join(sep)
+}
+
 const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
 
 export function formatRelative(value: string | number | undefined): string | undefined {
@@ -22,8 +44,14 @@ export function formatRelative(value: string | number | undefined): string | und
   if (abs < 45) return 'just now'
   if (abs < 3600) return rtf.format(Math.round(diff / 60), 'minute')
   if (abs < 86400) return rtf.format(Math.round(diff / 3600), 'hour')
-  if (abs < 86400 * 30) return rtf.format(Math.round(diff / 86400), 'day')
-  return formatDate(t)
+  if (abs < 86400 * 7) return rtf.format(Math.round(diff / 86400), 'day')
+  return formatDay(t)
+}
+
+/** Colour band for a review score: Steam's own cut-offs (70% and 40%). */
+export function reviewBand(percent: number | undefined, tone?: string): 'positive' | 'mixed' | 'negative' | 'muted' {
+  if (percent === undefined) return tone === 'positive' || tone === 'mixed' || tone === 'negative' ? tone : 'muted'
+  return percent >= 70 ? 'positive' : percent >= 40 ? 'mixed' : 'negative'
 }
 
 export function releaseYear(date: string | undefined): string | undefined {

@@ -24,6 +24,18 @@ export function BrowsePage(): ReactNode {
   const [term, setTerm] = useState(query.term)
   const inputRef = useRef<HTMLInputElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
+  const stickRef = useRef<HTMLDivElement>(null)
+  const [stuck, setStuck] = useState(false)
+
+  // The search and tag row stay pinned; a hairline appears once content scrolls under it.
+  useEffect(() => {
+    const el = stickRef.current
+    const root = document.getElementById('content')
+    if (!el || !root) return
+    const io = new IntersectionObserver(([entry]) => setStuck(!entry.isIntersecting), { root })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
 
   const update = useCallback(
     (patch: Partial<BrowseQuery>, replace = false) => {
@@ -164,7 +176,21 @@ export function BrowsePage(): ReactNode {
 
   return (
     <div className="page">
-      <div className="browse-toolbar">
+      <header className="page-header browse-header">
+        <div className="page-heading">
+          <h1 className="page-title">Store</h1>
+          <span className="page-sub num">
+          {total !== undefined
+            ? query.term
+              ? `${formatNumber(total)} results for "${query.term}"`
+              : `${formatNumber(total)} games`
+            : ' '}
+          </span>
+        </div>
+        <SortSelect query={query} onChange={(patch) => update(patch)} />
+      </header>
+      <div ref={stickRef} className="sticky-sentinel" aria-hidden />
+      <div className={`browse-toolbar${stuck ? ' stuck' : ''}`}>
         <div className="toolbar-top">
           <div className="search-field">
             <Search size={18} />
@@ -191,7 +217,6 @@ export function BrowsePage(): ReactNode {
               </span>
             )}
           </div>
-          <SortSelect query={query} onChange={(patch) => update(patch)} />
         </div>
         <TagRow
           query={query}
@@ -202,13 +227,6 @@ export function BrowsePage(): ReactNode {
       </div>
 
       <div className="result-meta">
-        <span className="num">
-          {total !== undefined
-            ? query.term
-              ? `${formatNumber(total)} results for "${query.term}"`
-              : `${formatNumber(total)} games`
-            : ' '}
-        </span>
         {hasFilters(query) && (
           <button className="btn ghost sm" onClick={() => update({ tagIds: [] })}>
             <X size={13} />

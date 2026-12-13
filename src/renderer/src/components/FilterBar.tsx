@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check, ChevronDown } from 'lucide-react'
 import type { BrowseQuery, SortOption, SteamTag } from '@shared/types'
@@ -99,18 +99,27 @@ export function TagRow({ query, onChange, adult, onAdultChange }: TagRowProps): 
   // Tags picked from the full list show up front so they stay visible.
   const chips = [...query.tagIds.filter((id) => !QUICK_TAGS.includes(id)), ...QUICK_TAGS].filter((id) => tagName.has(id))
 
-  // Let a normal mouse wheel scroll the chip strip sideways.
-  useEffect(() => {
+  // Show only the chips that fit whole; the rest stay one click away in All tags.
+  const chipKey = chips.join(',')
+  useLayoutEffect(() => {
     const el = scrollRef.current
     if (!el) return
-    const onWheel = (e: WheelEvent): void => {
-      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return
-      e.preventDefault()
-      el.scrollLeft += e.deltaY
+    const fit = (): void => {
+      const items = [...el.children] as HTMLElement[]
+      for (const item of items) item.dataset.hidden = 'false'
+      const limit = el.clientWidth
+      let hidden = false
+      for (const item of items) {
+        hidden ||= item.offsetLeft + item.offsetWidth > limit + 0.5
+        item.dataset.hidden = String(hidden)
+        item.tabIndex = hidden ? -1 : 0
+      }
     }
-    el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
-  }, [])
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [chipKey])
 
   return (
     <div className="tag-row">

@@ -33,7 +33,7 @@ const MATCH: Record<BuildMatchStatus, { label: string; tone: string }> = {
   'likely-latest': { label: 'Likely latest', tone: 'success' },
   newer: { label: 'Newer than Steam', tone: 'info' },
   branch: { label: 'Steam branch', tone: 'info' },
-  older: { label: 'Older build', tone: 'warning' },
+  older: { label: 'Older build', tone: '' },
   unknown: { label: 'Version unknown', tone: '' }
 }
 
@@ -412,6 +412,7 @@ function BuildTable({ builds, compared }: { builds: BuildCandidate[]; compared: 
   const unversioned = builds.filter((build) => !build.patchReason && !build.version && !build.buildId)
   const patches = builds.filter((build) => build.patchReason)
   const older = releases.slice(VISIBLE_VERSIONS)
+  const anyUploader = builds.some((build) => !!build.uploader)
   const rows = (items: BuildCandidate[]) => (
     <ul className="build-list">
       {items.map((build) => <BuildRow key={build.id} build={build} compared={compared && !!(build.version || build.buildId)} primary={build === releases[0]} />)}
@@ -427,7 +428,7 @@ function BuildTable({ builds, compared }: { builds: BuildCandidate[]; compared: 
     )
   }
   return (
-    <div className="build-table">
+    <div className={`build-table${anyUploader ? '' : ' no-trust'}`}>
       <div className="build-line build-header" aria-hidden>
         <span />
         <span>Version</span>
@@ -463,6 +464,8 @@ interface CheckAvailabilityButtonProps {
   running: boolean
   disabled?: boolean
   size?: 'md' | 'lg'
+  /** Secondary once builds are on screen, so Download is the one primary action. */
+  quiet?: boolean
   depth: ScanDepth
   onCheck(depth: ScanDepth): void
 }
@@ -474,6 +477,7 @@ export function CheckAvailabilityButton({
   running,
   disabled,
   size = 'md',
+  quiet = false,
   depth,
   onCheck
 }: CheckAvailabilityButtonProps): ReactNode {
@@ -481,7 +485,7 @@ export function CheckAvailabilityButton({
   const close = useCallback(() => setOpen(false), [])
   const ref = useDismiss(open, close)
   const current = SCAN_DEPTH_OPTIONS.find((option) => option.value === depth) ?? SCAN_DEPTH_OPTIONS[0]
-  const cls = `btn primary${size === 'lg' ? ' lg' : ''}`
+  const cls = `btn${quiet ? ' quiet' : ' primary'}${size === 'lg' ? ' lg' : ''}`
   const isDisabled = !!(disabled || running)
 
   return (
@@ -705,16 +709,25 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
 
       {result && result.otherTopics.length > 0 && onCheckTopic && (
         <div className="avail-other">
-          <h4>Wrong topic? Try another</h4>
+          <h4>Wrong topic? Check another</h4>
           <ul>
             {result.otherTopics.map((t) => (
               <li key={t.id}>
                 <button onClick={() => onCheckTopic(t)}>
-                  <span>{t.title}</span>
+                  <span className="topic">{t.title}</span>
                   {t.forumName && <span className="forum">{t.forumName}</span>}
+                  <ChevronRight size={14} />
                 </button>
               </li>
             ))}
+            {searchHint && (
+              <li>
+                <button onClick={() => navigate(`/forums?q=${encodeURIComponent(searchHint)}`)}>
+                  <span className="topic">Search the forum yourself</span>
+                  <ChevronRight size={14} />
+                </button>
+              </li>
+            )}
           </ul>
         </div>
       )}

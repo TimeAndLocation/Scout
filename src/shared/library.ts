@@ -225,12 +225,17 @@ export function firstImage(source: string): string | undefined {
 
 /** Plain text from BBCode, for a summary line. */
 export function bbcodeText(source: string, max = 240): string {
-  const text = source
+  // Headings, paragraphs and list items become sentences, so "Patch Notes" and
+  // the first bullet don't run together.
+  const parts = source
     .replace(/\[(img|video|previewyoutube)[^\]]*\][\s\S]*?\[\/\1\]/gi, ' ')
+    .replace(/\[\/?(?:h[1-6]|p|list|olist|\*|li|br|hr|table|tr|quote)\b[^\]]*\]|\n+/gi, '\u0000')
     .replace(/\[[^\]]*\]/g, ' ')
     .replace(/https?:\/\/\S+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
+    .split('\u0000')
+    .map((part) => part.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+  const text = parts.map((part, i) => (i < parts.length - 1 && !/[.!?:;,…]$/.test(part) ? `${part}.` : part)).join(' ')
   return text.length > max ? `${text.slice(0, max - 1).replace(/\s+\S*$/, '')}…` : text
 }
 

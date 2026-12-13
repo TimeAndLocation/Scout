@@ -1,19 +1,30 @@
-import { memo, useState, type ReactNode } from 'react'
+import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { ThumbsUp } from 'lucide-react'
+import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { GameSummary } from '@shared/types'
-import { releaseYear } from '@renderer/lib/format'
+import { releaseYear, reviewBand } from '@renderer/lib/format'
+import { useLibrary } from '@renderer/lib/library'
 
 function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
   const [loaded, setLoaded] = useState(false)
   const [src, setSrc] = useState(game.headerImage)
+  const [failed, setFailed] = useState(false)
+  const imgRef = useRef<HTMLImageElement>(null)
+  // A cached image can finish before React sees its load event.
+  useLayoutEffect(() => {
+    const img = imgRef.current
+    if (img?.complete && img.naturalWidth > 0) setLoaded(true)
+  }, [src])
   const year = releaseYear(game.releaseDate)
   const review = game.review?.tone !== 'none' ? game.review : undefined
+  const band = reviewBand(review?.percent, review?.tone)
+  const owned = useLibrary().some((entry) => entry.appId === game.appId)
 
   return (
     <Link to={`/game/${game.appId}`} state={{ summary: game }} className="game-tile">
       <div className="art">
         <img
+          ref={imgRef}
           src={src}
           alt=""
           loading="lazy"
@@ -24,8 +35,11 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
             // Hashed asset missing: fall back to the legacy unhashed path once.
             const legacy = `https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${game.appId}/header.jpg`
             if (src !== legacy) setSrc(legacy)
+            else setFailed(true)
           }}
         />
+        {failed && <span className="art-fallback">{game.name}</span>}
+        {owned && <span className="tile-flag">In library</span>}
       </div>
       <div>
         <div className="title" title={game.name}>
@@ -33,11 +47,13 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
         </div>
         <div className="tile-meta">
           <span>{year}</span>
-          {review?.percent !== undefined && (
-            <span className={`tile-score ${review.tone}`} title={`${review.label}, ${review.percent}% positive`}>
-              <ThumbsUp size={12} />
+          {review?.percent !== undefined ? (
+            <span className={`tile-score ${band}`} title={`${review.label}, ${review.percent}% positive`}>
+              {band === 'negative' ? <ThumbsDown size={12} /> : <ThumbsUp size={12} />}
               <span className="num">{review.percent}%</span>
             </span>
+          ) : (
+            <span className="tile-score muted">No reviews</span>
           )}
         </div>
       </div>

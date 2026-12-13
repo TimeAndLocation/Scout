@@ -2,9 +2,14 @@
 
 .steam-html {
   color: var(--text-2);
+  font-size: 0.9375rem;
   line-height: 1.65;
-  max-width: 72ch;
+  max-width: 760px;
   overflow-wrap: anywhere;
+}
+
+.steam-html.reqs {
+  font-size: var(--text-sm);
 }
 
 .steam-html h1,
@@ -51,6 +56,11 @@
   height: auto;
   border-radius: var(--radius-md);
   margin: 1em 0;
+}
+
+.steam-html img.wide,
+.steam-html video.wide {
+  width: 100%;
 }
 
 .steam-html .bb_img_ctn {

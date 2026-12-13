@@ -121,9 +121,12 @@ export function BrowserPage(): ReactNode {
   if (!browser.open) {
     return (
       <div className="page">
+        <header className="page-header">
+          <h1 className="page-title">Browser</h1>
+        </header>
         <StatePanel
           icon={<Globe size={30} />}
-          title="No browser page open"
+          title="No page open"
           actions={
             <button className="btn" onClick={() => navigate('/downloads')}>
               View Downloads

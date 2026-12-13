@@ -21,7 +21,7 @@ import {
 import type { GameExecutable, LibraryGame } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { formatBytes } from '@renderer/lib/downloads'
-import { formatDate } from '@renderer/lib/format'
+import { formatDay, middlePath } from '@renderer/lib/format'
 import { formatPlayed, formatPlaytime, remember, remembered, useLibrary, useLibraryReady } from '@renderer/lib/library'
 import { useDismiss } from '@renderer/lib/useDismiss'
 import { Dialog } from '@renderer/components/Dialog'
@@ -95,7 +95,7 @@ function Section({ title, games, selectedId, duplicates }: { title: string; game
       <button className="lib-section-title" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <ChevronDown size={13} />
         {title}
-        <span className="num">({games.length})</span>
+        <span className="num lib-section-count">{games.length}</span>
       </button>
       {open &&
         games.map((game) => (
@@ -376,22 +376,23 @@ function InfoCard({ game, onExecutable }: { game: LibraryGame; onExecutable(): v
       <dl className="lib-facts">
         <dt>Folder</dt>
         <dd>
-          <button className="link-btn dl-path" onClick={() => void api.library.reveal(game.id).catch(() => undefined)} title="Show in folder">
-            {game.folder}
+          <span className="dl-path lib-path" title={game.folder}>{middlePath(game.folder)}</span>
+          <button className="btn ghost sm lib-fact-btn" onClick={() => void api.library.reveal(game.id).catch(() => undefined)}>
+            <FolderOpen size={13} /> Open folder
           </button>
         </dd>
         <dt>Starts</dt>
         <dd>
           {game.executable ? (
             <>
-              <span className="dl-path">{game.executable}</span>
+              <span className="dl-path lib-path" title={game.executable}>{middlePath(game.executable)}</span>
               <small>{source}</small>
             </>
           ) : (
             'Nothing chosen'
           )}
-          <button className="link-btn" onClick={onExecutable}>
-            Change
+          <button className="btn ghost sm lib-fact-btn" onClick={onExecutable}>
+            <FileCog size={13} /> Change executable
           </button>
         </dd>
         {game.flavor && (
@@ -407,7 +408,7 @@ function InfoCard({ game, onExecutable }: { game: LibraryGame; onExecutable(): v
           </>
         )}
         <dt>Added</dt>
-        <dd>{formatDate(game.addedAt)}</dd>
+        <dd className="num">{formatDay(game.addedAt)}</dd>
       </dl>
     </div>
   )
@@ -451,12 +452,23 @@ function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void })
   const [dialog, setDialog] = useState<'exe' | 'remove'>()
   const [favError, setFavError] = useState<string>()
   const viewRef = useRef<HTMLElement>(null)
+  const [stuck, setStuck] = useState(false)
 
   useEffect(() => {
     viewRef.current?.scrollTo({ top: 0 })
     setDialog(undefined)
     setFavError(undefined)
   }, [game.id])
+
+  // Once the hero scrolls away, the sticky bar names the game.
+  useEffect(() => {
+    const el = viewRef.current
+    if (!el) return
+    const onScroll = (): void => setStuck(el.scrollTop > 220)
+    onScroll()
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => el.removeEventListener('scroll', onScroll)
+  }, [])
 
   const toggleFavorite = (): void => {
     setFavError(undefined)
@@ -467,7 +479,11 @@ function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void })
     <section className="lib-view" ref={viewRef} aria-label={game.name}>
       <Hero game={game} />
 
-      <div className="lib-bar">
+      <div className={`lib-bar${stuck ? ' stuck' : ''}`}>
+        <span className="lib-bar-title" aria-hidden={!stuck}>
+          <GameIcon game={game} size={24} />
+          <strong>{game.name}</strong>
+        </span>
         <PlayButton game={game} onNeedsExecutable={() => setDialog('exe')} />
         <dl className="lib-stats">
           <div>
@@ -704,8 +720,8 @@ export function LibraryPage(): ReactNode {
             <>
               <Section title="Favorites" games={favorites} selectedId={selected?.id} duplicates={duplicates} />
               <Section
-                title={filter === 'favorites' ? 'Favorites' : filter === 'played' ? 'Played' : 'All games'}
-                games={visible}
+                title={filter === 'favorites' ? 'Favorites' : filter === 'played' ? 'Played' : favorites.length ? 'Other games' : 'All games'}
+                games={favorites.length ? visible.filter((game) => !game.favorite) : visible}
                 selectedId={selected?.id}
                 duplicates={duplicates}
               />

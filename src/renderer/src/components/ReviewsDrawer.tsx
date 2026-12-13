@@ -3,9 +3,15 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { AlertTriangle, ExternalLink, MessageSquareOff, ThumbsDown, ThumbsUp, X } from 'lucide-react'
 import type { ReviewSort, ReviewSummary, SteamReview } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
-import { formatNumber } from '@renderer/lib/format'
+import { formatDay, formatNumber, reviewBand } from '@renderer/lib/format'
 import { SteamHtml } from './SteamHtml'
 import { Segmented, Spinner, StatePanel } from './ui'
+
+/** Steam gives "June 1" for this year and "November 5, 2020" before; show both the app's way. */
+function postedDate(text: string): string {
+  const withYear = /\b(19|20)\d{2}\b/.test(text) ? text : `${text}, ${new Date().getFullYear()}`
+  return formatDay(withYear) ?? text
+}
 
 function ReviewItem({ review }: { review: SteamReview }): ReactNode {
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -14,7 +20,12 @@ function ReviewItem({ review }: { review: SteamReview }): ReactNode {
 
   useLayoutEffect(() => {
     const el = bodyRef.current
-    if (el) setOverflows(el.scrollHeight > el.clientHeight + 4)
+    if (!el) return
+    const measure = (): void => setOverflows(el.scrollHeight > el.clientHeight + 4)
+    measure()
+    const ro = new ResizeObserver(measure)
+    if (el.firstElementChild) ro.observe(el.firstElementChild)
+    return () => ro.disconnect()
   }, [review.html])
 
   const Verdict = review.recommended ? ThumbsUp : ThumbsDown
@@ -44,14 +55,14 @@ function ReviewItem({ review }: { review: SteamReview }): ReactNode {
         ) : (
           <span>{review.author}</span>
         )}
-        {review.postedAt && <time>{review.postedAt}</time>}
+        {review.postedAt && <time>{postedDate(review.postedAt)}</time>}
       </div>
-      <div ref={bodyRef} className={`review-body${expanded ? '' : ' clamped'}`}>
+      <div ref={bodyRef} className={`review-body${expanded ? '' : ' clamped'}${overflows && !expanded ? ' faded' : ''}`}>
         <SteamHtml html={review.html} />
       </div>
       <footer className="review-foot">
         {(overflows || expanded) && (
-          <button className="btn ghost sm" onClick={() => setExpanded((v) => !v)}>
+          <button className="btn ghost sm review-more" onClick={() => setExpanded((v) => !v)}>
             {expanded ? 'Show less' : 'Read more'}
           </button>
         )}
@@ -186,7 +197,7 @@ export function ReviewsDrawer({ appId, name, summary, onClose }: ReviewsDrawerPr
         <div className="drawer-summary">
           {summary?.percent !== undefined && (
             <div className="score">
-              <span className={`score-value num ${summary.tone}`}>{summary.percent}%</span>
+              <span className={`score-value num ${reviewBand(summary.percent, summary.tone)}`}>{summary.percent}%</span>
               <span className="score-label">
                 <strong>{summary.label}</strong>
                 {summary.count !== undefined && <span className="num">{formatNumber(summary.count)} reviews</span>}

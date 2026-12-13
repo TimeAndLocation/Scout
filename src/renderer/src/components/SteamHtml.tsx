@@ -1,4 +1,4 @@
-import { useMemo, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react'
 import DOMPurify from 'dompurify'
 import { api } from '@renderer/lib/api'
 
@@ -34,8 +34,32 @@ function unwrapLink(href: string): string {
   return href
 }
 
+/** Steam's banner images are about 600px; widen those to the column so they line up with the gallery. */
+function useWideMedia(ref: React.RefObject<HTMLDivElement | null>, html: string): void {
+  useEffect(() => {
+    const root = ref.current
+    if (!root) return
+    const cleanups: Array<() => void> = []
+    const mark = (el: HTMLImageElement | HTMLVideoElement): void => {
+      const width = el instanceof HTMLImageElement ? el.naturalWidth : el.videoWidth
+      el.classList.toggle('wide', width >= 540)
+    }
+    for (const el of root.querySelectorAll<HTMLImageElement | HTMLVideoElement>('img, video')) {
+      const ready = el instanceof HTMLImageElement ? el.complete && el.naturalWidth > 0 : el.readyState >= 1
+      if (ready) mark(el)
+      const type = el instanceof HTMLImageElement ? 'load' : 'loadedmetadata'
+      const handler = (): void => mark(el)
+      el.addEventListener(type, handler)
+      cleanups.push(() => el.removeEventListener(type, handler))
+    }
+    return () => cleanups.forEach((fn) => fn())
+  }, [ref, html])
+}
+
 export function SteamHtml({ html, className = '' }: { html: string; className?: string }): ReactNode {
   const clean = useMemo(() => sanitize(html), [html])
+  const ref = useRef<HTMLDivElement>(null)
+  useWideMedia(ref, clean)
 
   const onClick = (e: MouseEvent<HTMLDivElement>): void => {
     const a = (e.target as HTMLElement).closest('a')
@@ -45,5 +69,5 @@ export function SteamHtml({ html, className = '' }: { html: string; className?: 
     if (href && /^https?:/i.test(href)) void api.openExternal(unwrapLink(href))
   }
 
-  return <div className={`steam-html ${className}`} onClick={onClick} dangerouslySetInnerHTML={{ __html: clean }} />
+  return <div ref={ref} className={`steam-html ${className}`} onClick={onClick} dangerouslySetInnerHTML={{ __html: clean }} />
 }

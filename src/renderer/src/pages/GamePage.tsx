@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ChevronRight, ExternalLink } from 'lucide-react'
 import { DEFAULT_SCAN_DEPTH, type ForumTopic, type GameDetails, type GameSummary, type ScanDepth } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
-import { decodeEntities, formatNumber } from '@renderer/lib/format'
+import { decodeEntities, formatNumber, reviewBand } from '@renderer/lib/format'
 import { useSettings } from '@renderer/lib/settings'
 import { useAvailabilityCheck } from '@renderer/lib/useAvailability'
 import { AvailabilityPanel, CheckAvailabilityButton, scanDepthToMaxPages } from '@renderer/components/AvailabilityPanel'
@@ -34,6 +34,39 @@ function Hero({ image, fallback }: { image?: string; fallback?: string }): React
   )
 }
 
+/** Compact bar that slides in once the page's action bar scrolls out of view. */
+function StickyHeader({
+  watch,
+  image,
+  name,
+  children
+}: {
+  watch: React.RefObject<HTMLElement | null>
+  image?: string
+  name: string
+  children: ReactNode
+}): ReactNode {
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    const el = watch.current
+    const root = document.getElementById('content')
+    if (!el || !root) return
+    const io = new IntersectionObserver(([entry]) => setShown(!entry.isIntersecting && entry.boundingClientRect.top < 0), { root })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [watch])
+  return (
+    <div className="sticky-anchor">
+      <div className={`game-sticky${shown ? ' shown' : ''}`} aria-hidden={!shown} inert={!shown}>
+        {image && <img src={image} alt="" />}
+        <strong>{name}</strong>
+        <span className="spacer" />
+        {children}
+      </div>
+    </div>
+  )
+}
+
 export function GamePage(): ReactNode {
   const { appId: rawId } = useParams()
   const appId = Number(rawId)
@@ -48,6 +81,7 @@ export function GamePage(): ReactNode {
   })
 
   const check = useAvailabilityCheck(`game:${appId}`)
+  const actionBarRef = useRef<HTMLDivElement>(null)
   const [scanDepth, setScanDepth] = useState<ScanDepth>(DEFAULT_SCAN_DEPTH)
   useEffect(() => setScanDepth(DEFAULT_SCAN_DEPTH), [appId])
   // The drawer lives in the URL so Back closes it.
@@ -86,9 +120,14 @@ export function GamePage(): ReactNode {
 
   const review = d?.review ?? summary?.review
   const running = check.state.status === 'running'
+  const hasBuilds = check.state.status === 'done' && check.state.result.status === 'found' && check.state.result.builds.length > 0
+  const checkLabel = check.state.status === 'done' ? 'Check again' : 'Check availability'
 
   return (
     <div>
+      <StickyHeader watch={actionBarRef} image={d?.headerImage ?? summary?.headerImage} name={name}>
+        <CheckAvailabilityButton label={checkLabel} running={running} disabled={!name} quiet={hasBuilds} depth={scanDepth} onCheck={runGame} />
+      </StickyHeader>
       <Hero key={appId} image={d?.heroImage} fallback={d?.headerImage ?? summary?.headerImage} />
 
       <div className="page" style={{ paddingTop: 0 }}>
@@ -115,12 +154,13 @@ export function GamePage(): ReactNode {
           </div>
         </div>
 
-        <div className="action-bar">
+        <div className="action-bar" ref={actionBarRef}>
           <CheckAvailabilityButton
             size="lg"
-            label={check.state.status === 'done' ? 'Check again' : 'Check availability'}
+            label={checkLabel}
             running={running}
             disabled={!name}
+            quiet={hasBuilds}
             depth={scanDepth}
             onCheck={runGame}
           />
@@ -134,7 +174,7 @@ export function GamePage(): ReactNode {
               <button className="fact fact-link" onClick={openReviews} title="Read reviews">
                 <span className="k num">{review.count ? `${formatNumber(review.count)} reviews` : 'Reviews'}</span>
                 <span className="v">
-                  {review.percent !== undefined && <span className={`num ${review.tone}`}>{review.percent}%</span>}
+                  {review.percent !== undefined && <span className={`num ${reviewBand(review.percent, review.tone)}`}>{review.percent}%</span>}
                   {review.label}
                   <ChevronRight size={14} />
                 </span>
@@ -184,7 +224,7 @@ export function GamePage(): ReactNode {
               )}
             </div>
 
-            <aside>
+            <aside className="game-aside">
               <div className="aside-block">
                 <h2 className="section-title">Details</h2>
                 <dl className="facts-list">
@@ -208,12 +248,6 @@ export function GamePage(): ReactNode {
                   )}
                   <dt>Platforms</dt>
                   <dd>{platformList(d.platforms) || 'Unknown'}</dd>
-                  {d.recommendations !== undefined && (
-                    <>
-                      <dt>Recommendations</dt>
-                      <dd className="num">{formatNumber(d.recommendations)}</dd>
-                    </>
-                  )}
                   <dt>App ID</dt>
                   <dd className="num">{d.appId}</dd>
                 </dl>
@@ -245,7 +279,7 @@ export function GamePage(): ReactNode {
 
               {d.website && (
                 <div className="aside-block">
-                  <button className="btn ghost sm" onClick={() => void api.openExternal(d.website!)}>
+                  <button className="btn ghost sm flush" onClick={() => void api.openExternal(d.website!)}>
                     Official website
                     <ExternalLink size={12} />
                   </button>

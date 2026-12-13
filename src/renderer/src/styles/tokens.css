@@ -6,6 +6,7 @@
 
 :root {
   --font-sans: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: Consolas, 'Cascadia Mono', 'JetBrains Mono', ui-monospace, monospace;
 
   --text-xs: 0.75rem;   /* 12 */
   --text-sm: 0.8125rem; /* 13 */
@@ -40,7 +41,7 @@
 
   --text: oklch(0.95 0.005 80);
   --text-2: oklch(0.75 0.008 75);
-  --text-3: oklch(0.6 0.008 75);
+  --text-3: oklch(0.67 0.008 75);
 
   --accent: oklch(0.77 0.15 62);
   --accent-hover: oklch(0.82 0.14 64);
@@ -63,6 +64,11 @@
   --scrim: oklch(0.08 0.01 70 / 0.55);
   --shadow-pop: 0 16px 40px oklch(0.05 0.01 70 / 0.5), 0 0 0 1px var(--border);
   --img-placeholder: oklch(0.25 0.008 70);
+  --shimmer: oklch(0.3 0.009 70);
+  --hover: oklch(0.95 0.005 80 / 0.05);
+  --track: oklch(0.34 0.009 70);
+  --knob-off: oklch(0.72 0.008 75);
+  --knob-on: oklch(0.99 0.004 80);
 }
 
 :root[data-theme='light'] {
@@ -76,8 +82,8 @@
   --border-strong: oklch(0.82 0.008 75);
 
   --text: oklch(0.22 0.01 70);
-  --text-2: oklch(0.45 0.01 72);
-  --text-3: oklch(0.57 0.009 74);
+  --text-2: oklch(0.42 0.01 72);
+  --text-3: oklch(0.51 0.01 74);
 
   --accent: oklch(0.66 0.17 52);
   --accent-hover: oklch(0.61 0.17 50);
@@ -100,4 +106,9 @@
   --shadow-pop: 0 16px 40px oklch(0.3 0.02 70 / 0.16), 0 0 0 1px var(--border);
   --scrim: oklch(0.3 0.02 70 / 0.22);
   --img-placeholder: oklch(0.93 0.006 78);
+  --shimmer: oklch(0.965 0.004 80);
+  --hover: oklch(0.22 0.01 70 / 0.045);
+  --track: oklch(0.86 0.008 76);
+  --knob-off: oklch(0.99 0.002 80);
+  --knob-on: oklch(0.99 0.004 80);
 }

@@ -25,6 +25,49 @@ const REGIONS: Array<[string, string]> = [
   ['in', 'India']
 ]
 
+const SECTIONS: Array<[string, string]> = [
+  ['settings-appearance', 'Appearance'],
+  ['settings-checker', 'cs.rin.ru checker'],
+  ['settings-downloads', 'Downloads'],
+  ['settings-steam', 'Steam']
+]
+
+/** Section list beside the settings, highlighting the one in view. */
+function SettingsIndex(): ReactNode {
+  const [current, setCurrent] = useState(SECTIONS[0][0])
+  useEffect(() => {
+    const root = document.getElementById('content')
+    if (!root) return
+    const onScroll = (): void => {
+      const top = root.getBoundingClientRect().top + 120
+      let next = SECTIONS[0][0]
+      for (const [id] of SECTIONS) {
+        const el = document.getElementById(id)
+        if (el && el.getBoundingClientRect().top <= top) next = id
+      }
+      if (root.scrollTop + root.clientHeight >= root.scrollHeight - 4) next = SECTIONS[SECTIONS.length - 1][0]
+      setCurrent(next)
+    }
+    onScroll()
+    root.addEventListener('scroll', onScroll, { passive: true })
+    return () => root.removeEventListener('scroll', onScroll)
+  }, [])
+  return (
+    <nav className="settings-index" aria-label="Settings sections">
+      {SECTIONS.map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          aria-current={current === id ? 'true' : undefined}
+          onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        >
+          {label}
+        </button>
+      ))}
+    </nav>
+  )
+}
+
 function AccountSetting(): ReactNode {
   const { data, isFetching } = useAuthStatus()
   const { login, logout, refresh } = useAuthActions()
@@ -54,7 +97,7 @@ function AccountSetting(): ReactNode {
       </div>
       <div className="control">
         {busy && <Spinner />}
-        <button className="btn ghost" disabled={busy} onClick={() => refresh.mutate()}>
+        <button className="btn" disabled={busy} onClick={() => refresh.mutate()}>
           Recheck
         </button>
         {data?.state === 'signed-in' ? (
@@ -295,7 +338,10 @@ export function SettingsPage(): ReactNode {
         <h1 className="page-title">Settings</h1>
       </header>
 
-      <section className="settings-group">
+      <div className="settings-layout">
+      <SettingsIndex />
+      <div className="settings-body">
+      <section className="settings-group" id="settings-appearance">
         <h2>Appearance</h2>
         <div className="setting">
           <div className="label">
@@ -317,7 +363,7 @@ export function SettingsPage(): ReactNode {
         </div>
       </section>
 
-      <section className="settings-group">
+      <section className="settings-group" id="settings-checker">
         <h2>cs.rin.ru checker</h2>
         <AccountSetting />
         <div className="setting">
@@ -341,7 +387,7 @@ export function SettingsPage(): ReactNode {
         </div>
       </section>
 
-      <section className="settings-group">
+      <section className="settings-group" id="settings-downloads">
         <h2>Downloads</h2>
         <DownloadFolderSetting />
         <div className="setting">
@@ -357,7 +403,7 @@ export function SettingsPage(): ReactNode {
         <EmulatorSetting />
       </section>
 
-      <section className="settings-group">
+      <section className="settings-group" id="settings-steam">
         <h2>Steam</h2>
         <div className="setting">
           <div className="label">
@@ -394,6 +440,8 @@ export function SettingsPage(): ReactNode {
           </div>
         </div>
       </section>
+      </div>
+      </div>
     </div>
   )
 }

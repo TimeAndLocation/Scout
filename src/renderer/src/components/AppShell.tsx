@@ -25,6 +25,9 @@ import { useLibrary } from '@renderer/lib/library'
 
 const scrollPositions = new Map<string, number>()
 
+/** Highest history index reached, so Forward knows when there is nothing ahead. */
+let maxIdx = 0
+
 /** The content pane scrolls (not the window), so restore positions by hand. */
 function useScrollRestoration(ref: React.RefObject<HTMLElement | null>): void {
   const location = useLocation()
@@ -89,6 +92,7 @@ function AccountChip(): ReactNode {
         cs.rin.ru
         <small>{sub}</small>
       </span>
+      {state === 'signed-out' && <span className="account-action">Sign in</span>}
     </button>
   )
 }
@@ -119,6 +123,12 @@ export function AppShell(): ReactNode {
 
   // History state from react-router tells us whether Back/Forward are possible.
   const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+  const navType = useNavigationType()
+  if (navType === 'PUSH' || idx > maxIdx) maxIdx = idx
+  // Chromium's Navigation API knows the real history; fall back to router indexes.
+  const nav = (window as { navigation?: { canGoBack?: boolean; canGoForward?: boolean } }).navigation
+  const canBack = nav?.canGoBack ?? idx > 0
+  const canForward = nav?.canGoForward ?? idx < maxIdx
 
   return (
     <>
@@ -130,10 +140,10 @@ export function AppShell(): ReactNode {
           <span>Scout</span>
         </div>
         <nav className="titlebar-nav" aria-label="History">
-          <button className="icon-btn" onClick={() => navigate(-1)} disabled={idx === 0} aria-label="Back">
+          <button className="icon-btn" onClick={() => navigate(-1)} disabled={!canBack} aria-label="Back">
             <ArrowLeft size={16} />
           </button>
-          <button className="icon-btn" onClick={() => navigate(1)} aria-label="Forward">
+          <button className="icon-btn" onClick={() => navigate(1)} disabled={!canForward} aria-label="Forward">
             <ArrowRight size={16} />
           </button>
         </nav>
@@ -159,7 +169,7 @@ export function AppShell(): ReactNode {
             <span>Downloads</span>
             {activeDownloads > 0 && <span className="chip-count nav-count">{activeDownloads}</span>}
           </NavLink>
-          {browser.open && (
+          {(browser.open || location.pathname === '/browser') && (
             <NavLink to="/browser" className="nav-link">
               <Globe size={17} />
               <span>Browser</span>
