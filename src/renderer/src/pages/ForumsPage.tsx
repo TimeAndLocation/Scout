@@ -105,7 +105,6 @@ function TopicDetail({ topic }: { topic: ForumTopic }): ReactNode {
       {check.state.status === 'idle' && (
         <section className="topic-preview" aria-label="Builds">
           <div className="topic-preview-head" aria-hidden>
-            <span />
             <span>Version</span>
             <span>Status</span>
             <span>Type</span>
@@ -228,10 +227,12 @@ export function ForumsPage(): ReactNode {
   if (!q.trim()) {
     const recent = readRecent()
     const seen = new Set<string>()
-    const fromLibrary = library
+    const candidates = library
       .filter((game) => !seen.has(game.name) && !!seen.add(game.name))
       .filter((game) => !recent.some((item) => item.toLowerCase() === game.name.toLowerCase()))
-      .slice(0, 8)
+    // An even count, so the two columns end level.
+    const shown = Math.min(8, candidates.length)
+    const fromLibrary = candidates.slice(0, shown > 1 ? shown - (shown % 2) : shown)
     return (
       <div className="page forums-start">
         <div className="forums-start-inner">
@@ -304,7 +305,7 @@ export function ForumsPage(): ReactNode {
             <span className="m">
               {t.forumName && <span>{t.forumName}</span>}
               {t.replies !== undefined && <span className="num">{formatCompact(t.replies)} replies</span>}
-              {t.lastPostAt && <span>Last post {formatRelative(t.lastPostAt)}</span>}
+              {t.lastPostAt && <span title={`Last post ${formatRelative(t.lastPostAt)}`}>{formatRelative(t.lastPostAt)}</span>}
             </span>
           </button>
         ))}

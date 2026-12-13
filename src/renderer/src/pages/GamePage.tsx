@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, ExternalLink } from 'lucide-react'
+import { ChevronRight, ExternalLink, MessagesSquare } from 'lucide-react'
 import { DEFAULT_SCAN_DEPTH, type ForumTopic, type GameDetails, type GameSummary, type ScanDepth } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { decodeEntities, formatNumber, reviewBand } from '@renderer/lib/format'
@@ -146,7 +146,7 @@ export function GamePage(): ReactNode {
   const closeReviews = useCallback(() => window.history.back(), [])
   const d = details.data
   const name = d?.name ?? summary?.name ?? ''
-  useSetCrumb(name || (details.isError ? 'Unavailable' : ''))
+  useSetCrumb(name || (details.isError ? `App ${appId}` : ''))
 
   const runGame = (depth: ScanDepth = scanDepth): void => {
     setScanDepth(depth)
@@ -156,20 +156,24 @@ export function GamePage(): ReactNode {
     void check.run((id) => api.availability.checkTopic(id, { url: t.url, title: t.title, appId, maxPages: scanDepthToMaxPages(scanDepth) }))
 
   if (details.isError) {
+    // Without a store page Scout can still look on cs.rin.ru, by title when the Store passed one along.
+    const forumQuery = summary?.name ?? String(appId)
     return (
-      <div className="page">
-        <SteamErrorState
-          error={errorInfo(details.error)}
-          onRetry={() => void details.refetch()}
-          retrying={details.isFetching}
-          notFoundTitle="Steam has no store page for this game"
-          extra={
-            <Link className="btn" to="/">
-              Back to Store
-            </Link>
-          }
-        />
-      </div>
+      <SteamErrorState
+        fill
+        error={errorInfo(details.error)}
+        onRetry={() => void details.refetch()}
+        retrying={details.isFetching}
+        notFoundTitle="Steam has no store page for this game"
+        detail={summary?.name ? `${summary.name}, app ID ${appId}` : `App ID ${appId}`}
+        fallback={{ to: '/', label: 'Back to Store' }}
+        extra={
+          <Link className="btn ghost" to={`/forums?${new URLSearchParams({ q: forumQuery })}`}>
+            <MessagesSquare size={14} />
+            Search forums
+          </Link>
+        }
+      />
     )
   }
 
@@ -225,7 +229,7 @@ export function GamePage(): ReactNode {
 
           <div className="facts">
             {review && review.tone !== 'none' && (
-              <button className="fact fact-link" onClick={openReviews} data-tip="Read reviews">
+              <button className="fact fact-link" onClick={openReviews}>
                 <span className="k num">{review.count ? `${formatNumber(review.count)} reviews` : 'Reviews'}</span>
                 <span className="v">
                   {review.percent !== undefined && <span className={`num ${reviewBand(review.percent, review.tone)}`}>{review.percent}%</span>}
@@ -264,7 +268,7 @@ export function GamePage(): ReactNode {
               {d.aboutHtml && (
                 <section className="section">
                   <h2 className="section-title">About this game</h2>
-                  <SteamHtml html={d.aboutHtml} />
+                  <SteamHtml html={d.aboutHtml} prose />
                 </section>
               )}
               {(d.requirements.minimum || d.requirements.recommended) && (

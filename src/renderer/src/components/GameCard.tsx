@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { Scale, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { GameSummary } from '@shared/types'
 import { formatRelative, releaseYear, reviewBand } from '@renderer/lib/format'
 import { useLibrary } from '@renderer/lib/library'
@@ -22,9 +22,14 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
   const band = reviewBand(review?.percent, review?.tone)
   const owned = useLibrary().some((entry) => entry.appId === game.appId)
   const check = useCachedChecks()[game.appId]
-  // The flag already names cs.rin.ru, so the hover line only adds what the check found and when.
-  const checkLine = check
-    ? `${check.status === 'found' ? `${check.builds} ${check.builds === 1 ? 'build' : 'builds'}` : 'No builds on cs.rin.ru'}, checked ${formatRelative(check.checkedAt)}`
+  const found = check?.status === 'found'
+  // The check result sits in the meta row under the title, never on the art.
+  const checked = check ? formatRelative(check.checkedAt)?.replace(/\bminutes?\b/, 'min') : undefined
+  const checkShort = check
+    ? `${found ? `${check.builds} ${check.builds === 1 ? 'build' : 'builds'}` : 'No builds'}${checked ? `, ${checked}` : ''}`
+    : undefined
+  const checkLong = check
+    ? `${found ? `${check.builds} ${check.builds === 1 ? 'build' : 'builds'} on cs.rin.ru` : 'No builds on cs.rin.ru'}, checked ${formatRelative(check.checkedAt)}`
     : undefined
   const tags = useTags()
   const tagNames = game.tagIds
@@ -37,7 +42,7 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
       to={`/game/${game.appId}`}
       state={{ summary: game }}
       className="game-tile"
-      aria-label={[game.name, owned && 'in library', checkLine].filter(Boolean).join(', ')}
+      aria-label={[game.name, owned && 'in library', checkLong].filter(Boolean).join(', ')}
     >
       <div className="art">
         <img
@@ -56,15 +61,15 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
           }}
         />
         {failed && <span className="art-fallback">{game.name}</span>}
-        {(owned || check?.status === 'found') && (
-          <span className="tile-flags">
-            {owned && <span className="tile-flag">In library</span>}
-            {check?.status === 'found' && <span className="tile-flag csrin">On cs.rin.ru</span>}
-          </span>
-        )}
-        {(tagNames.length > 0 || checkLine) && (
-          <span className="tile-tags" aria-hidden>
-            {checkLine && <span className="tile-check">{checkLine}</span>}
+        {/* One overlay group, bottom left: what Scout knows at rest, the genre tags on hover. */}
+        {(owned || found || tagNames.length > 0) && (
+          <span className={`tile-overlay${tagNames.length ? ' has-tags' : ''}`} aria-hidden>
+            {(owned || found) && (
+              <span className="tile-flags">
+                {owned && <span className="tile-flag">In library</span>}
+                {found && <span className="tile-flag csrin">On cs.rin.ru</span>}
+              </span>
+            )}
             {tagNames.length > 0 && (
               <span className="tile-tag-row">
                 {tagNames.map((name) => (
@@ -80,13 +85,21 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
           {game.name}
         </div>
         <div className="tile-meta">
-          <span>{year}</span>
+          <span className="tile-meta-start">
+            <span>{year}</span>
+            {checkShort && (
+              <span className="tile-check" title={checkLong}>
+                {checkShort}
+              </span>
+            )}
+          </span>
           {review?.percent !== undefined ? (
             <span className={`tile-score ${band}`} title={`${review.label}, ${review.percent}% positive`} aria-label={`${review.percent}% positive, ${review.label}`}>
               {band === 'negative' ? (
                 <ThumbsDown size={13} strokeWidth={2.25} />
               ) : band === 'mixed' ? (
-                <Scale size={14} strokeWidth={2.25} />
+                // A sideways thumb: the same glyph and weight as the other two, turned between them.
+                <ThumbsUp size={13} strokeWidth={2.25} className="thumb-sideways" />
               ) : (
                 <ThumbsUp size={13} strokeWidth={2.25} />
               )}

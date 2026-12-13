@@ -12,6 +12,15 @@
   font-size: var(--text-sm);
 }
 
+/* The about text keeps a reading measure of about 68 characters; media keeps the full column. */
+.steam-html.prose {
+  max-width: none;
+}
+
+.steam-html.prose :is(.prose-run, p, h1, h2, h3, .bb_tag, ul, ol) {
+  max-width: 68ch;
+}
+
 .steam-html h1,
 .steam-html h2,
 .steam-html h3,

@@ -53,8 +53,7 @@ function useSection(): { section: SectionPath; nested: boolean } {
   return { section: lastSection, nested: true }
 }
 
-function Breadcrumb({ section }: { section: SectionPath }): ReactNode {
-  const title = useCrumb()
+function Breadcrumb({ section, title }: { section: SectionPath; title: string }): ReactNode {
   const parent = SECTIONS.find((item) => item.path === section)!
   return (
     <nav className="crumbs" aria-label="Breadcrumb">
@@ -146,6 +145,7 @@ export function AppShell(): ReactNode {
   const failedDownloads = downloads.filter((entry) => entry.status === 'failed').length
   const downloadCount = openDownloads + failedDownloads
   const { section, nested } = useSection()
+  const crumb = useCrumb()
   const navClass = (path: SectionPath) => ({ isActive }: { isActive: boolean }) =>
     `nav-link${isActive || (nested && section === path) ? ' active' : ''}`
   const runningGames = useLibrary().filter((game) => game.running).length
@@ -213,7 +213,8 @@ export function AppShell(): ReactNode {
             <ArrowRight size={16} />
           </button>
         </nav>
-        {nested && <Breadcrumb section={section} />}
+        {/* Game pages always show where they came from; a section page shows one only when it names an item (Library / Balatro). */}
+        {(nested || crumb) && <Breadcrumb section={section} title={crumb} />}
       </header>
 
       <aside className="sidebar">

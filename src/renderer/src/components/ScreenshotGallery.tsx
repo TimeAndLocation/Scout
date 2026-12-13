@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ImageIcon } from 'lucide-react'
 import type { Screenshot } from '@shared/types'
 
 export function ScreenshotGallery({ shots }: { shots: Screenshot[] }): ReactNode {
@@ -57,6 +57,14 @@ export function ScreenshotGallery({ shots }: { shots: Screenshot[] }): ReactNode
           }}
           onLoad={() => setLoadedSrc(current.full)}
         />
+        {loadedSrc !== current.full && (
+          <span className="gallery-loading" aria-hidden>
+            <ImageIcon size={28} strokeWidth={1.5} />
+            <span className="num">
+              Loading screenshot {index + 1} of {shots.length}
+            </span>
+          </span>
+        )}
       </div>
       <div className="gallery-strip-wrap">
         <div className="gallery-strip" role="tablist" aria-label="Screenshots" ref={stripRef}>
@@ -69,7 +77,15 @@ export function ScreenshotGallery({ shots }: { shots: Screenshot[] }): ReactNode
               aria-label={`Screenshot ${i + 1}`}
               onClick={() => setIndex(i)}
             >
-              <img src={s.thumb} alt="" loading="lazy" />
+              <img
+                src={s.thumb}
+                alt=""
+                loading="lazy"
+                onLoad={(e) => {
+                  const button = e.currentTarget.parentElement
+                  if (button) button.dataset.loaded = 'true'
+                }}
+              />
             </button>
           ))}
         </div>

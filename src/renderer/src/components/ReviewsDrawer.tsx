@@ -84,6 +84,19 @@ function ReviewItem({ review }: { review: SteamReview }): ReactNode {
   )
 }
 
+/**
+ * Steam gives a total and a whole-number share, so the split is only known to
+ * about half a percent of the total. Round to that: "about 280,000 positive, 9,000 negative".
+ */
+function breakdown(count: number, percent: number): string {
+  const total = `${formatNumber(count)} ${count === 1 ? 'review' : 'reviews'}`
+  if (count < 20) return total
+  const step = 10 ** Math.max(0, Math.floor(Math.log10(count * 0.005)))
+  const positive = Math.round((count * percent) / 100 / step) * step
+  const negative = Math.round((count * (100 - percent)) / 100 / step) * step
+  return `${total}, about ${formatNumber(positive)} positive and ${formatNumber(negative)} negative`
+}
+
 interface ReviewsDrawerProps {
   appId: number
   name: string
@@ -194,7 +207,7 @@ export function ReviewsDrawer({ appId, name, summary, onClose }: ReviewsDrawerPr
             <h2>Reviews</h2>
             <p>{name}</p>
           </div>
-          <button className="icon-btn tip-below" onClick={onClose} aria-label="Close reviews" data-tip="Close">
+          <button className="icon-btn framed tip-below" onClick={onClose} aria-label="Close reviews" data-tip="Close">
             <X size={18} />
           </button>
         </header>
@@ -205,7 +218,7 @@ export function ReviewsDrawer({ appId, name, summary, onClose }: ReviewsDrawerPr
               <span className={`score-value num ${reviewBand(summary.percent, summary.tone)}`}>{summary.percent}%</span>
               <span className="score-label">
                 <strong>{summary.label}</strong>
-                {summary.count !== undefined && <span className="num">{formatNumber(summary.count)} reviews</span>}
+                {summary.count !== undefined && <span className="num">{breakdown(summary.count, summary.percent)}</span>}
               </span>
             </div>
           )}

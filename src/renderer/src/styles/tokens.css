@@ -64,8 +64,8 @@
   --warning: oklch(0.83 0.13 88);
   --warning-soft: oklch(0.83 0.13 88 / 0.14);
   --warning-fill: oklch(0.8 0.13 80);
-  /* Progress fill of a paused download: amber, a step quieter than an active fill. */
-  --paused-fill: oklch(0.7 0.105 75);
+  /* Progress fill of a paused download: the Paused badge's amber at 70%, so it never reads as the accent. */
+  --paused-fill: oklch(0.83 0.13 88 / 0.7);
   --danger: oklch(0.7 0.18 25);
   --danger-soft: oklch(0.7 0.18 25 / 0.14);
   --info: oklch(0.76 0.1 240);
@@ -75,7 +75,7 @@
   --scrim: oklch(0.08 0.01 70 / 0.55);
   --shadow-pop: 0 16px 40px oklch(0.05 0.01 70 / 0.5), 0 0 0 1px var(--border);
   --img-placeholder: oklch(0.25 0.008 70);
-  --shimmer: oklch(0.3 0.009 70);
+  --shimmer: oklch(0.34 0.01 70);
   --hover: oklch(0.95 0.005 80 / 0.05);
   --track: oklch(0.34 0.009 70);
   --knob-off: oklch(0.72 0.008 75);
@@ -117,7 +117,7 @@
   --warning: oklch(0.47 0.105 66);
   --warning-soft: oklch(0.75 0.14 85 / 0.22);
   --warning-fill: oklch(0.74 0.15 72);
-  --paused-fill: oklch(0.66 0.13 66);
+  --paused-fill: oklch(0.72 0.14 82);
   --danger: oklch(0.53 0.19 25);
   --danger-soft: oklch(0.6 0.19 25 / 0.12);
   --info: oklch(0.52 0.12 245);
@@ -127,7 +127,7 @@
   --shadow-pop: 0 16px 40px oklch(0.3 0.02 70 / 0.16), 0 0 0 1px var(--border);
   --scrim: oklch(0.3 0.02 70 / 0.22);
   --img-placeholder: oklch(0.93 0.006 78);
-  --shimmer: oklch(0.965 0.004 80);
+  --shimmer: oklch(0.985 0.003 80);
   --hover: oklch(0.22 0.01 70 / 0.045);
   --track: oklch(0.86 0.008 76);
   --knob-off: oklch(0.99 0.002 80);

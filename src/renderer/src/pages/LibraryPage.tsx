@@ -24,6 +24,7 @@ import { formatBytes } from '@renderer/lib/downloads'
 import { formatDate, middlePath } from '@renderer/lib/format'
 import { formatPlayed, formatPlaytime, remember, remembered, useLibrary, useLibraryReady } from '@renderer/lib/library'
 import { useDismiss } from '@renderer/lib/useDismiss'
+import { useSetCrumb } from '@renderer/lib/crumb'
 import { Dialog } from '@renderer/components/Dialog'
 import { GameNews } from '@renderer/components/GameNews'
 import { Select } from '@renderer/components/Select'
@@ -460,6 +461,7 @@ function AboutCard({ appId }: { appId: number }): ReactNode {
 }
 
 function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void }): ReactNode {
+  useSetCrumb(game.name)
   const [dialog, setDialog] = useState<'exe' | 'remove'>()
   const [favError, setFavError] = useState<string>()
   const viewRef = useRef<HTMLElement>(null)
@@ -504,7 +506,7 @@ function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void })
             <dt>Last played</dt>
             <dd>{game.running ? 'Now' : formatPlayed(game.lastPlayedAt)}</dd>
           </div>
-          <div>
+          <div className="lib-stat-lead">
             <dt>Play time</dt>
             <dd className="num">{formatPlaytime(game.playtimeMs)}</dd>
           </div>
@@ -753,7 +755,7 @@ export function LibraryPage(): ReactNode {
             {adding ? <Spinner /> : <FolderPlus size={14} />} Add a game folder
           </button>
           <button
-            className="icon-btn"
+            className="icon-btn framed"
             data-tip="Fetch artwork again"
             aria-label="Fetch artwork again"
             onClick={() => void api.library.refresh().catch((err) => setAddError(errorInfo(err).message))}

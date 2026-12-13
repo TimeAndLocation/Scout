@@ -79,14 +79,36 @@ function whenText(entry: DownloadEntry, progress: number | undefined): string {
   if (entry.retry) return `Retry in ${Math.max(0, Math.ceil((entry.retry.at - Date.now()) / 1000))} s`
   if (entry.status === 'extracting') return `${entry.extractPercent ?? 0}%`
   if (entry.status === 'downloading' && progress !== undefined) return `${Math.floor(progress * 100)}%`
-  if (entry.status === 'paused') return formatRelative(entry.pausedAt ?? entry.createdAt) ?? ''
+  // Times name what happened then: "Paused 3 hours ago", "Failed 9 hours ago".
+  const at = (verb: string, value: string | number | undefined): string => {
+    const when = formatRelative(value)
+    return when ? `${verb} ${when}` : ''
+  }
+  if (entry.status === 'paused') return at('Paused', entry.pausedAt ?? entry.createdAt)
+  if (entry.status === 'failed') return at('Failed', entry.finishedAt ?? entry.createdAt)
+  if (entry.status === 'finished') return at('Finished', entry.finishedAt ?? entry.createdAt)
+  if (entry.status === 'browser') return at('Opened', entry.createdAt)
+  if (entry.status === 'cancelled') return at('Cancelled', entry.finishedAt ?? entry.createdAt)
+  if (entry.status === 'queued') return at('Added', entry.createdAt)
   return formatRelative(entry.finishedAt ?? entry.createdAt) ?? ''
 }
 
 /** A 32px icon button with a tooltip that also shows on keyboard focus. */
-function RowIcon({ label, onClick, children, className = '' }: { label: string; onClick(): void; children: ReactNode; className?: string }): ReactNode {
+function RowIcon({
+  label,
+  onClick,
+  children,
+  className = '',
+  expanded
+}: {
+  label: string
+  onClick(): void
+  children: ReactNode
+  className?: string
+  expanded?: boolean
+}): ReactNode {
   return (
-    <button className={`icon-btn ${className}`} data-tip={label} aria-label={label} onClick={onClick}>
+    <button className={`icon-btn ${className}`} data-tip={label} aria-label={label} aria-expanded={expanded} onClick={onClick}>
       {children}
     </button>
   )
@@ -156,7 +178,7 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
           {entry.notice && entry.status === 'finished' && !entry.folder && <span className="badge warning" title={entry.notice}>Not extracted</span>}
         </span>
         <span className={`dl-size num${size.muted ? ' muted' : ''}`}>{size.text}</span>
-        <span className="dl-when num" title={entry.status === 'paused' ? 'Paused' : undefined}>{whenText(entry, progress)}</span>
+        <span className="dl-when num">{whenText(entry, progress)}</span>
         <span className="dl-actions" onClick={(event) => event.stopPropagation()}>
           {busy && <Spinner />}
           {entry.status === 'downloading' && (
@@ -165,7 +187,7 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
             </RowIcon>
           )}
           {resumable && failed && (
-            <button className="btn sm" data-tip="Try the remaining parts again" onClick={() => void act(() => api.downloads.resume(entry.id))}>
+            <button className="btn sm dl-retry" aria-label="Retry, try the remaining parts again" onClick={() => void act(() => api.downloads.resume(entry.id))}>
               <RotateCcw size={13} />
               Retry
             </button>
@@ -203,7 +225,7 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
               <Trash2 size={16} />
             </RowIcon>
           )}
-          <RowIcon label={open ? 'Hide details' : 'Show details'} className="dl-expand" onClick={() => setOpen((value) => !value)}>
+          <RowIcon label={open ? 'Hide details' : 'Show details'} className="dl-expand" expanded={open} onClick={() => setOpen((value) => !value)}>
             <ChevronDown size={16} />
           </RowIcon>
         </span>

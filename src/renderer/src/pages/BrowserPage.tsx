@@ -199,7 +199,7 @@ export function BrowserPage(): ReactNode {
             <h1 className="page-title">Browser</h1>
             <button className="btn" onClick={() => navigate('/downloads')}>
               <Download size={15} />
-              View downloads
+              View Downloads
             </button>
           </header>
           <p className="browser-idle-lede">

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Link } from 'react-router'
 import { AlertTriangle, SearchX, WifiOff } from 'lucide-react'
 import type { ErrorInfo } from '@renderer/lib/api'
 
@@ -78,22 +79,32 @@ export function StatePanel({
 
 /**
  * A failed Steam request, said plainly: what went wrong, the technical reason
- * underneath, and a way to try again.
+ * underneath, and a way on. When Steam has no page, trying again will not help,
+ * so the fallback (Back to Store) leads and Try again steps back.
  */
 export function SteamErrorState({
   error,
   onRetry,
   retrying,
   notFoundTitle = 'Steam has no page for this',
+  fallback,
   extra,
-  compact
+  detail,
+  compact,
+  fill
 }: {
   error: ErrorInfo
   onRetry(): void
   retrying?: boolean
   notFoundTitle?: string
+  /** Where to go instead. Primary when the page is missing, secondary otherwise. */
+  fallback?: { to: string; label: string }
   extra?: ReactNode
+  /** A small muted line under the reason, such as the app ID. */
+  detail?: ReactNode
   compact?: boolean
+  /** Fill the content pane and sit a little above its middle. */
+  fill?: boolean
 }): ReactNode {
   const offline = error.code === 'NETWORK'
   const missing = error.code === 'NOT_FOUND'
@@ -104,17 +115,29 @@ export function SteamErrorState({
       ? 'It may have been removed, or it is not sold in your store region.'
       : 'Steam answered, but not with what Scout expected. This is usually brief.'
   const Icon = offline ? WifiOff : missing ? SearchX : AlertTriangle
+  const fallbackLeads = missing && !!fallback
   return (
-    <div className={`state error-state${compact ? ' compact' : ''}`} role="alert">
+    <div className={`state error-state${compact ? ' compact' : ''}${fill ? ' fill' : ''}`} role="alert">
       <Icon size={30} />
       <h3>{title}</h3>
       <p>{lede}</p>
       {error.message && !missing && <p className="state-detail">{error.message}</p>}
+      {detail && <p className="state-detail">{detail}</p>}
       <div className="actions">
-        <button className="btn primary" onClick={onRetry} disabled={retrying}>
+        {fallbackLeads && (
+          <Link className="btn primary" to={fallback.to}>
+            {fallback.label}
+          </Link>
+        )}
+        <button className={`btn${fallbackLeads ? '' : ' primary'}`} onClick={onRetry} disabled={retrying}>
           {retrying ? <Spinner /> : null}
           Try again
         </button>
+        {fallback && !fallbackLeads && (
+          <Link className="btn" to={fallback.to}>
+            {fallback.label}
+          </Link>
+        )}
         {extra}
       </div>
     </div>

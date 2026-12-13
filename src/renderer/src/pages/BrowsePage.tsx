@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Search, SearchX, X } from 'lucide-react'
+import { MessagesSquare, Search, SearchX, X } from 'lucide-react'
 import type { BrowseQuery, GameSummary } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { hasFilters, parseBrowse, toParams } from '@renderer/lib/browseParams'
@@ -129,10 +129,21 @@ export function BrowsePage(): ReactNode {
         icon={<SearchX size={32} />}
         title="No games match"
         actions={
-          hasFilters(query) ? (
-            <button className="btn" onClick={() => update({ tagIds: [] })}>
-              Clear tags
-            </button>
+          hasFilters(query) || query.term ? (
+            <>
+              {hasFilters(query) && (
+                <button className="btn" onClick={() => update({ tagIds: [] })}>
+                  Clear tags
+                </button>
+              )}
+              {/* Steam may not list it, but cs.rin.ru might. */}
+              {query.term && !hasFilters(query) && (
+                <Link className="btn" to={`/forums?${new URLSearchParams({ q: query.term })}`}>
+                  <MessagesSquare size={14} />
+                  Search forums
+                </Link>
+              )}
+            </>
           ) : undefined
         }
       >

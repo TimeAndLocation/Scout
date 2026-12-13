@@ -107,10 +107,11 @@ export function TagRow({ query, onChange, adult, onAdultChange }: TagRowProps): 
     const fit = (): void => {
       const items = [...el.children] as HTMLElement[]
       for (const item of items) item.dataset.hidden = 'false'
-      const limit = el.clientWidth
+      // Measure against the strip's content box; its padding is room for focus rings.
+      const limit = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight)
       let hidden = false
       for (const item of items) {
-        hidden ||= item.offsetLeft + item.offsetWidth > limit + 0.5
+        hidden ||= item.getBoundingClientRect().right > limit + 0.5
         item.dataset.hidden = String(hidden)
         item.tabIndex = hidden ? -1 : 0
       }
@@ -124,20 +125,32 @@ export function TagRow({ query, onChange, adult, onAdultChange }: TagRowProps): 
   return (
     <div className="tag-row">
       <div className="tag-scroll" ref={scrollRef}>
-        {chips.map((id) => (
-          <button key={id} className="chip" aria-pressed={query.tagIds.includes(id)} onClick={() => toggleTag(id)}>
-            {tagName.get(id)}
-          </button>
-        ))}
+        {chips.map((id) => {
+          const on = query.tagIds.includes(id)
+          return (
+            <button key={id} className="chip" aria-pressed={on} onClick={() => toggleTag(id)}>
+              {tagName.get(id)}
+              {on && <X size={12} strokeWidth={2.5} className="chip-x" aria-hidden />}
+            </button>
+          )
+        })}
       </div>
       <div className="tag-row-end">
         <TagPicker selected={query.tagIds} onToggle={toggleTag} />
-        {query.tagIds.length > 0 && (
-          <button type="button" className="btn ghost sm tag-clear" onClick={() => onChange({ tagIds: [] })}>
-            <X size={13} />
-            Clear
-          </button>
-        )}
+        {/*
+          Each selected chip has its own x; Clear only shows for two or more. Its slot is
+          always reserved, so showing it never pushes a chip out of the row.
+        */}
+        <button
+          type="button"
+          className={`btn ghost sm tag-clear${query.tagIds.length > 1 ? '' : ' slot'}`}
+          inert={query.tagIds.length < 2}
+          aria-hidden={query.tagIds.length < 2}
+          onClick={() => onChange({ tagIds: [] })}
+        >
+          <X size={13} />
+          Clear
+        </button>
         <span className="row-divider" />
         <button
           type="button"
