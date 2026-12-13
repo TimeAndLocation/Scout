@@ -1,12 +1,16 @@
 import { app } from 'electron'
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
-import { join, dirname } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/types'
 
 type Listener = (settings: Settings, previous: Settings) => void
 
 let current: Settings = { ...DEFAULT_SETTINGS }
 const listeners = new Set<Listener>()
+
+function defaultDownloadFolder(): string {
+  return join(app.getPath('downloads'), 'Scout')
+}
 
 function filePath(): string {
   return join(app.getPath('userData'), 'settings.json')
@@ -20,8 +24,10 @@ export function loadSettings(): Settings {
     current = { ...DEFAULT_SETTINGS, ...raw }
   } catch {
     current = { ...DEFAULT_SETTINGS }
+    current.downloadFolder = defaultDownloadFolder()
     return current
   }
+  if (typeof current.downloadFolder !== 'string' || !isAbsolute(current.downloadFolder)) current.downloadFolder = defaultDownloadFolder()
   const marker = join(dirname(path), '.csrin-provider-enabled')
   if (!existsSync(marker)) {
     try {

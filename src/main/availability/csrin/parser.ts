@@ -196,9 +196,14 @@ function download(href: string, caption: string, warned: boolean): DownloadLink 
   }
   let kind: DownloadLink['kind']
   if (/\.torrent\b/i.test(url.pathname) || /\.torrent\b/i.test(caption)) kind = 'torrent'
+  else if (attachment) {
+    // Forum attachments are files on cs.rin.ru itself. Skip screenshots and text.
+    if (/\.(?:png|jpe?g|webp|gif|bmp|txt|nfo)$/i.test(caption.trim())) return
+    kind = /^torrent$/i.test(caption.trim()) ? 'torrent' : 'direct'
+  }
   else if (FILE_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`)) &&
     (url.pathname.length > 1 || url.search || url.hash)) kind = 'filehost'
-  else if (/\.(?:zip|rar|7z|iso|tar\.gz|001)\b/i.test(url.pathname) || (attachment && /\.(?:zip|rar|7z)\b/i.test(caption))) kind = 'direct'
+  else if (/\.(?:zip|rar|7z|iso|tar\.gz)\b|\.\d{3}$/i.test(url.pathname)) kind = 'direct'
   else if (/^(?:download(?: here| link)?|mirror\s*\d*|torrent)$/i.test(caption)) kind = /^torrent/i.test(caption) ? 'torrent' : 'other'
   else return
   const part = `${caption} ${url.pathname}`.match(/\bpart[ ._-]*(\d+)(?:\s*(?:of|\/)\s*(\d+))?/i)

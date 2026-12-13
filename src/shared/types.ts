@@ -7,7 +7,17 @@
 
 export type ThemePreference = 'dark' | 'light' | 'system'
 
+/** 'ask', 'system', or the id of a detected client such as 'qbittorrent'. */
+export type TorrentClientChoice = string
+
 export interface Settings {
+  /** Absolute folder Scout downloads into. Filled with Downloads\Scout on first load. */
+  downloadFolder: string
+  torrentClient: TorrentClientChoice
+  /** Apply gbe_fork to "Clean Steam files" downloads. Only true while gbe_fork is installed. */
+  autoEmulator: boolean
+  /** Delete downloaded archives once they extracted successfully. */
+  deleteArchives: boolean
   theme: ThemePreference
   /** Steam store country code, controls which games are listed. */
   region: string
@@ -24,6 +34,10 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  downloadFolder: '',
+  torrentClient: 'ask',
+  autoEmulator: false,
+  deleteArchives: true,
   theme: 'dark',
   region: 'us',
   showAdultContent: false,
@@ -199,6 +213,157 @@ export interface DownloadLink {
   hostWarning?: boolean
   /** Free text such as "password: cs.rin.ru" or "part 1/3". */
   note?: string
+}
+
+// ---------------------------------------------------------------------------
+// Downloads
+// ---------------------------------------------------------------------------
+
+/** What the renderer asks the main process to download. Main re-validates all of it. */
+export interface DownloadRequest {
+  game: string
+  /** The build's short label, e.g. "v1.4.2" or "Build 18234411". */
+  version: string
+  appId?: number
+  flavor?: string
+  /** All links of one upload. Main picks every part of the chosen mirror. */
+  links: DownloadLink[]
+  /** Index into `links` of the link the user clicked. */
+  selected: number
+  /** Post notes, used only to find an archive password. */
+  notes?: string
+}
+
+export type DownloadStatus =
+  | 'queued'
+  | 'downloading'
+  /** Stopped by the user or by Scout closing. The partial file is kept for Resume. */
+  | 'paused'
+  | 'extracting'
+  | 'patching'
+  | 'finished'
+  | 'failed'
+  | 'cancelled'
+  /** The link turned out to be a web page and was opened in the browser. */
+  | 'browser'
+
+export interface PatchedDll {
+  /** Paths relative to the extracted folder, with forward slashes. */
+  dll: string
+  backup: string
+  arch: 'x64' | 'x86'
+  appIdFile: string
+  /** False when the archive already had a steam_settings/steam_appid.txt. */
+  wroteAppId: boolean
+  /** True when Scout created the steam_settings folder. */
+  createdSettings: boolean
+  interfacesFile?: string
+  /** True when Scout wrote steam_settings/steam_interfaces.txt from the original DLL. */
+  wroteInterfaces?: boolean
+  /** How many interface versions were found in the original DLL. */
+  interfaces?: number
+}
+
+export interface EmulatorRecord {
+  state: 'applied' | 'restored' | 'failed' | 'skipped'
+  version?: string
+  at: number
+  files: PatchedDll[]
+  message?: string
+}
+
+/** Where the current part stopped, so it can continue with a Range request. */
+export interface DownloadResume {
+  /** 0-based part index. */
+  part: number
+  /** File name. The partial data is in `<name>.download`. */
+  name: string
+  etag?: string
+  lastModified?: string
+  total?: number
+}
+
+export interface DownloadEntry {
+  id: string
+  game: string
+  version: string
+  appId?: number
+  flavor?: string
+  /** URL of the link the user picked, so the build table can show it is in Downloads. */
+  sourceUrl: string
+  /** Every part's URL, in order. */
+  urls: string[]
+  /** Password named in the post, tried before cs.rin.ru. */
+  postPassword?: string
+  /** The password that opened an encrypted archive. */
+  password?: string
+  resume?: DownloadResume
+  /** Bytes of the parts already complete. */
+  doneBytes?: number
+  /** Set while waiting to retry after a network error. */
+  retry?: { attempt: number; of: number; at: number }
+  /** Folder being extracted into, so an interrupted extraction can be cleaned up. */
+  extractingFolder?: string
+  /** True when the archives were deleted after extracting. */
+  archivesDeleted?: boolean
+  createdAt: number
+  finishedAt?: number
+  status: DownloadStatus
+  /** Bytes received across all parts. */
+  received: number
+  /** Total bytes when every part reported a size. */
+  total?: number
+  /** Bytes per second, 0 when idle. */
+  speed: number
+  /** 1-based index of the part being downloaded. */
+  part: number
+  parts: number
+  /** Progress of the current part, for multi-part sets. */
+  partReceived?: number
+  partTotal?: number
+  /** Extraction progress 0-100 while extracting. */
+  extractPercent?: number
+  /** Download folder this entry was saved in. */
+  root: string
+  /** Subfolder of `root` that holds the parts of a multi-part set, so their names always match. */
+  partsFolder?: string
+  /** Downloaded file names, relative to `root`. */
+  files: string[]
+  /** Extracted folder name, relative to `root`. */
+  folder?: string
+  /** Something the user should know that is not a failure, e.g. RAR without 7-Zip. */
+  notice?: string
+  error?: string
+  emulator?: EmulatorRecord
+}
+
+export interface TorrentClient {
+  /** 'qbittorrent', 'transmission', 'deluge', 'bittorrent', 'utorrent' or 'handler'. */
+  id: string
+  name: string
+  exe: string
+  /** True when Windows sends magnet: links to this client. */
+  magnetHandler?: boolean
+}
+
+export interface EmulatorRelease {
+  version: string
+  publishedAt?: string
+  assetName: string
+  size: number
+  url: string
+  sha256: string
+  pageUrl: string
+  /** Where Scout would install this release. */
+  folder: string
+}
+
+export interface EmulatorStatus {
+  installed?: { version: string; folder: string; installedAt: number }
+  /** True while an install or update runs. */
+  busy: boolean
+  /** Set when Scout's install folder exists but its DLLs are gone, usually removed by antivirus. */
+  damaged?: string
 }
 
 export type BuildMatchStatus = 'latest' | 'likely-latest' | 'older' | 'newer' | 'branch' | 'unknown'

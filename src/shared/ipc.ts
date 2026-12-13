@@ -4,13 +4,18 @@ import type {
   AvailabilityResult,
   BrowsePage,
   BrowseQuery,
+  DownloadEntry,
+  DownloadRequest,
+  EmulatorRelease,
+  EmulatorStatus,
   ForumTopic,
   GameDetails,
   ReviewSort,
   ReviewsPage,
   Settings,
   SteamBuildInfo,
-  SteamTag
+  SteamTag,
+  TorrentClient
 } from './types'
 
 /** Every IPC channel name lives here so main and preload never drift. */
@@ -34,6 +39,26 @@ export const IPC = {
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
 
+  downloadsList: 'downloads:list',
+  downloadsStart: 'downloads:start',
+  downloadsCancel: 'downloads:cancel',
+  downloadsPause: 'downloads:pause',
+  downloadsResume: 'downloads:resume',
+  downloadsRemove: 'downloads:remove',
+  downloadsReveal: 'downloads:reveal',
+  downloadsApplyEmulator: 'downloads:apply-emulator',
+  downloadsRestoreEmulator: 'downloads:restore-emulator',
+  downloadsChooseFolder: 'downloads:choose-folder',
+  downloadsChanged: 'downloads:changed',
+
+  torrentClients: 'torrent:clients',
+  torrentOpen: 'torrent:open',
+
+  emulatorStatus: 'emulator:status',
+  emulatorLatest: 'emulator:latest',
+  emulatorInstall: 'emulator:install',
+  emulatorRemove: 'emulator:remove',
+
   openExternal: 'shell:open-external',
   clearCache: 'app:clear-cache'
 } as const
@@ -46,6 +71,8 @@ export type ErrorCode =
   | 'LOGIN_REQUIRED'
   | 'CANCELLED'
   | 'PARSE'
+  /** An antivirus blocked or removed a file. */
+  | 'BLOCKED'
   | 'UNKNOWN'
 
 export interface SerializedError {
@@ -82,6 +109,39 @@ export interface AppApi {
   settings: {
     get(): Promise<Settings>
     set(patch: Partial<Settings>): Promise<Settings>
+  }
+  downloads: {
+    list(): Promise<DownloadEntry[]>
+    /** Starts a direct download. Resolves with the new entry, or a 'browser' entry when the link was a web page. */
+    start(request: DownloadRequest): Promise<DownloadEntry>
+    /** Stops the download and deletes its partial file and finished parts. */
+    cancel(id: string): Promise<void>
+    /** Stops the download and keeps the partial file. */
+    pause(id: string): Promise<void>
+    /** Continues a paused or failed download from where it stopped. */
+    resume(id: string): Promise<void>
+    remove(id: string): Promise<void>
+    /** Reveals the file or folder in Explorer. Never opens it. */
+    reveal(id: string): Promise<void>
+    applyEmulator(id: string): Promise<DownloadEntry>
+    restoreEmulator(id: string): Promise<DownloadEntry>
+    /** Shows a folder picker and saves the choice. Resolves with the folder, or undefined when cancelled. */
+    chooseFolder(): Promise<string | undefined>
+    /** Subscribe to list changes. Returns an unsubscribe function. */
+    onChanged(listener: (entries: DownloadEntry[]) => void): () => void
+  }
+  torrent: {
+    clients(refresh?: boolean): Promise<TorrentClient[]>
+    /** Opens a magnet or .torrent link. `client` is a client id or 'system'. */
+    open(url: string, client: string): Promise<'client' | 'browser'>
+  }
+  emulator: {
+    status(): Promise<EmulatorStatus>
+    /** Latest gbe_fork release from GitHub. */
+    latest(): Promise<EmulatorRelease>
+    /** Installs the given release (after the user agreed), then turns the setting on. */
+    install(version: string): Promise<EmulatorStatus>
+    remove(): Promise<EmulatorStatus>
   }
   openExternal(url: string): Promise<void>
   clearCache(): Promise<void>

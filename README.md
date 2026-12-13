@@ -4,8 +4,9 @@ A desktop app for browsing Steam games and checking whether cs.rin.ru has a buil
 
 - **Store.** A grid of Steam games with search, tag filters and sorting. Click a game for a store-style page with the banner, description, screenshots and requirements. Click the review score on that page to read Steam reviews in a side panel.
 - **Check availability.** The button on a game page looks the game up on cs.rin.ru, lists the builds it finds with their download links, and compares each build against Steam's current build ID and patch notes.
+- **Downloads.** Direct links in a build's Download menu are downloaded by Scout, every part of a multi-part set first, then extracted into a folder named after the game and version. Downloads can be paused and resumed, even after a restart, and retry network errors on their own. Torrents and magnets go to your torrent client, file-host pages open in the browser, and every link has Copy link. The Downloads page lists active and finished downloads. See [docs/DOWNLOADS.md](docs/DOWNLOADS.md).
 - **Forum search.** The manual mode. Search cs.rin.ru topics yourself, pick one, and check only that topic.
-- **Settings.** Dark, light or system theme, cs.rin.ru sign-in, Steam store region, and a switch for sample data.
+- **Settings.** Dark, light or system theme, cs.rin.ru sign-in, download folder, torrent client, the optional Goldberg emulator (gbe_fork) step, Steam store region, and a switch for sample data.
 
 Live availability checks are on by default. Sign in through **Settings > Sign in** to see member-only links. **Use sample data** switches to generated examples. Scout reads forum posts, not the files they link to. A Steam match does not verify a download's safety or availability. See [docs/HANDOFF-csrin.md](docs/HANDOFF-csrin.md).
 
@@ -31,6 +32,7 @@ src/main/          Electron main process
   services/steam/  Steam store client (search, details, tags) and build info
   availability/    Availability checker: service, version matching, providers
     csrin/         cs.rin.ru browser session, login window, parser and provider
+  downloads/       Downloader, extraction, torrent hand-off and gbe_fork
 src/preload/       Exposes window.api to the UI
 src/renderer/      React UI (pages, components, styles)
 ```
@@ -49,5 +51,6 @@ All network requests run in the main process. The UI only talks to `window.api`,
 | Current build ID and branches | `api.steamcmd.net/v1/info/<appid>` |
 | Patch note titles | `ISteamNews/GetNewsForApp` |
 | Forum topics and uploads | `cs.rin.ru/forum/search.php` and `viewtopic.php` in Scout's browser session |
+| gbe_fork releases (only after you turn the emulator setting on) | `api.github.com/repos/Detanup01/gbe_fork/releases/latest` |
 
 None of these need an API key.

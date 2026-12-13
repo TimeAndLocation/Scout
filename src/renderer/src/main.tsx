@@ -12,6 +12,7 @@ import { BrowsePage } from './pages/BrowsePage'
 import { GamePage } from './pages/GamePage'
 import { ForumsPage } from './pages/ForumsPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { DownloadsPage } from './pages/DownloadsPage'
 import { RouteError } from './pages/RouteError'
 
 const queryClient = new QueryClient({
@@ -33,6 +34,7 @@ const router = createHashRouter([
       { index: true, element: <BrowsePage /> },
       { path: 'game/:appId', element: <GamePage /> },
       { path: 'forums', element: <ForumsPage /> },
+      { path: 'downloads', element: <DownloadsPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: '*', element: <RouteError /> }
     ]

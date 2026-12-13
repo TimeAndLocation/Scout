@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
   AlertTriangle,
@@ -15,8 +15,11 @@ import {
   RotateCw,
   SearchX
 } from 'lucide-react'
-import type { BuildCandidate, BuildMatchStatus, BuildUpload, ForumTopic, LinkKind, Uploader } from '@shared/types'
-import { api } from '@renderer/lib/api'
+import { linkAction, mirrorParts } from '@shared/downloads'
+import type { BuildCandidate, BuildMatchStatus, BuildUpload, DownloadLink, ForumTopic, LinkKind, TorrentClient, Uploader } from '@shared/types'
+import { api, errorInfo } from '@renderer/lib/api'
+import { isActive, useDownloads, useTorrentClients } from '@renderer/lib/downloads'
+import { useSettings } from '@renderer/lib/settings'
 import { formatDate, formatRelative, hostOf } from '@renderer/lib/format'
 import { useAuthActions, type CheckState } from '@renderer/lib/useAvailability'
 import { useDismiss } from '@renderer/lib/useDismiss'
@@ -96,12 +99,142 @@ function UploadInfo({ upload }: { upload: BuildUpload }): ReactNode {
   )
 }
 
+interface GameRef {
+  name: string
+  appId?: number
+}
+
+const GameContext = createContext<GameRef>({ name: 'Unknown game' })
+
+type RowState = { kind: 'error'; text: string } | { kind: 'done'; text: string } | { kind: 'choose' } | undefined
+
+/** Runs the right action for a link: Scout's downloader, a torrent client, or the browser. */
+function useLinkActions(build: BuildCandidate) {
+  const game = useContext(GameContext)
+  const { settings } = useSettings()
+  const clients = useTorrentClients()
+  const downloads = useDownloads()
+  const chosen = clients.find((client) => client.id === settings.torrentClient)
+  const torrentTarget = settings.torrentClient === 'system' ? 'system' : chosen?.id
+  const torrentLabel = settings.torrentClient === 'system' ? 'Open in torrent app' : chosen ? `Open in ${chosen.name}` : 'Open in…'
+
+  function inDownloads(link: DownloadLink) {
+    return downloads.find((entry) => entry.sourceUrl === link.url && (isActive(entry) || entry.status === 'finished'))
+  }
+
+  async function run(upload: BuildUpload, index: number, client?: string): Promise<RowState> {
+    const link = upload.links[index]
+    const action = linkAction(link)
+    try {
+      if (action === 'download') {
+        await api.downloads.start({
+          game: game.name, version: build.label, appId: game.appId, flavor: upload.flavor ?? build.flavor,
+          links: upload.links, selected: index, notes: upload.notes
+        })
+        return { kind: 'done', text: 'Added to Downloads' }
+      }
+      if (action === 'torrent') {
+        const target = client ?? torrentTarget
+        if (!target) return { kind: 'choose' }
+        const result = await api.torrent.open(link.url, target)
+        return { kind: 'done', text: result === 'browser' ? 'Opened in browser' : 'Sent to torrent client' }
+      }
+      await api.openExternal(link.url)
+      return undefined
+    } catch (error) {
+      return { kind: 'error', text: errorInfo(error).message }
+    }
+  }
+
+  function label(upload: BuildUpload, index: number): string {
+    const link = upload.links[index]
+    const action = linkAction(link)
+    if (action === 'torrent') return torrentLabel
+    if (action === 'browser') return 'Open in browser'
+    try {
+      const parts = mirrorParts(upload.links, index).length
+      return parts > 1 ? `Download ${parts} parts` : 'Download'
+    } catch {
+      return 'Download'
+    }
+  }
+
+  return { run, label, inDownloads, clients }
+}
+
+function TorrentChooser({ clients, onPick }: { clients: TorrentClient[]; onPick(client: string): void }): ReactNode {
+  return (
+    <div className="link-choice">
+      {clients.map((client) => (
+        <button key={client.id} className="chip" onClick={() => onPick(client.id)}>{client.name}</button>
+      ))}
+      <button className="chip" onClick={() => onPick('system')}>System default</button>
+    </div>
+  )
+}
+
+function LinkRow({ build, upload, index, onDone }: { build: BuildCandidate; upload: BuildUpload; index: number; onDone(): void }): ReactNode {
+  const navigate = useNavigate()
+  const { run, label, inDownloads, clients } = useLinkActions(build)
+  const [state, setState] = useState<RowState>()
+  const [busy, setBusy] = useState(false)
+  const link = upload.links[index]
+  const action = linkAction(link)
+  const existing = action === 'download' ? inDownloads(link) : undefined
+
+  async function go(client?: string): Promise<void> {
+    if (existing) return navigate('/downloads')
+    setBusy(true)
+    const next = await run(upload, index, client)
+    setBusy(false)
+    setState(next)
+    if (!next) onDone()
+  }
+
+  return (
+    <>
+      <div className="menu-item">
+        <button className="menu-main" title={link.url} disabled={busy} onClick={() => void go()}>
+          <span className="kind">{KIND_ICON[link.kind]}</span>
+          <span className="menu-label">
+            {link.label}
+            {link.kind === 'torrent' && <small>{link.host ?? hostOf(link.url)}</small>}
+            {link.note && <small className={link.hostWarning ? 'host-warning' : ''}>{link.note}</small>}
+          </span>
+          {link.size && <span className="menu-size num">{link.size}</span>}
+          <span className={`menu-action${action === 'download' ? ' strong' : ''}`}>
+            {busy ? <Spinner /> : existing ? 'In Downloads' : label(upload, index)}
+          </span>
+        </button>
+        <CopyButton text={link.url} />
+      </div>
+      {state?.kind === 'choose' && <TorrentChooser clients={clients} onPick={(client) => void go(client)} />}
+      {state?.kind === 'error' && <p className="menu-note error">{state.text}</p>}
+      {state?.kind === 'done' && (
+        <p className="menu-note done">
+          <Check size={13} />
+          {state.text}
+          {action === 'download' && <Link to="/downloads">View</Link>}
+        </p>
+      )}
+    </>
+  )
+}
+
 function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: boolean }): ReactNode {
+  const navigate = useNavigate()
   const [menu, setMenu] = useState<{ above: boolean; height: number }>()
+  const [mainState, setMainState] = useState<RowState>()
+  const [busy, setBusy] = useState(false)
   const close = useCallback(() => setMenu(undefined), [])
   const ref = useDismiss(!!menu, close)
+  const { run, label, inDownloads } = useLinkActions(build)
   const uploads = build.uploads ?? [build]
-  const direct = build.uploader?.trust !== 'flagged' && build.links.find((link) => !link.hostWarning)
+  const preferred = uploads[0]
+  const index = build.uploader?.trust !== 'flagged' ? preferred.links.findIndex((link) => !link.hostWarning) : -1
+  const direct = index >= 0 ? preferred.links[index] : undefined
+  const action = direct && linkAction(direct)
+  const existing = direct && action === 'download' ? inDownloads(direct) : undefined
   const cls = `btn sm${primary && direct ? ' primary' : ''}`
 
   function toggle(): void {
@@ -112,17 +245,37 @@ function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: bool
     setMenu({ above: below < 420 && above > below, height: Math.min(420, Math.max(above, below)) })
   }
 
+  async function main(): Promise<void> {
+    if (!direct) return toggle()
+    if (existing) return void navigate('/downloads')
+    setBusy(true)
+    const next = await run(preferred, index)
+    setBusy(false)
+    setMainState(next)
+    if (next?.kind === 'error' || next?.kind === 'choose') {
+      if (!menu) toggle()
+    } else if (next?.kind === 'done') {
+      setTimeout(() => setMainState(undefined), 2500)
+    }
+  }
+
   if (!build.links.length) return <span className="build-muted">No links</span>
+
+  const mainLabel = !direct ? 'Review links' : existing ? 'In Downloads' : mainState?.kind === 'done' ? 'Added' :
+    action === 'download' ? 'Download' : action === 'torrent' ? 'Torrent' : 'Open'
+  const mainIcon = !direct ? <AlertTriangle size={14} /> : busy ? <Spinner /> : mainState?.kind === 'done' || existing ? <Check size={14} /> :
+    action === 'torrent' ? <Magnet size={14} /> : action === 'browser' ? <ExternalLink size={14} /> : <Download size={14} />
 
   return (
     <div className="popover-anchor download-split" ref={ref}>
       <button
         className={`${cls} download-btn`}
-        onClick={direct ? openExternal(direct.url) : toggle}
-        title={direct ? [build.uploader?.name, direct.label, direct.note].filter(Boolean).join(', ') : 'Review warnings before opening a link'}
+        disabled={busy}
+        onClick={() => void main()}
+        title={direct ? [label(preferred, index), build.uploader?.name, direct.label, direct.note].filter(Boolean).join(', ') : 'Review warnings before opening a link'}
       >
-        {direct ? <Download size={14} /> : <AlertTriangle size={14} />}
-        {direct ? 'Download' : 'Review links'}
+        {mainIcon}
+        {mainLabel}
       </button>
       <button className={`${cls} download-options`} aria-expanded={!!menu} onClick={toggle}
         aria-label={`Uploads and mirrors for ${build.label}`} title="Uploads and mirrors">
@@ -131,26 +284,13 @@ function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: bool
       </button>
       {menu && (
         <div className={`popover menu${menu.above ? ' above' : ''}`} style={{ maxHeight: menu.height }}>
-          {uploads.map((upload, index) => (
+          {mainState?.kind === 'error' && <p className="menu-note error top">{mainState.text}</p>}
+          {uploads.map((upload, uploadIndex) => (
             <div className="upload-group" key={upload.id}>
-              {index === 0 && direct && uploads.length > 1 && <div className="upload-pick">Recommended</div>}
+              {uploadIndex === 0 && direct && uploads.length > 1 && <div className="upload-pick">Recommended</div>}
               <UploadInfo upload={upload} />
-              {upload.links.map((link) => (
-                <div key={link.url} className="menu-item">
-                  <button className="menu-main" title={link.url} onClick={(event) => {
-                    openExternal(link.url)(event)
-                    close()
-                  }}>
-                    <span className="kind">{KIND_ICON[link.kind]}</span>
-                    <span className="menu-label">
-                      {link.label}
-                      {link.kind === 'torrent' && <small>{link.host ?? hostOf(link.url)}</small>}
-                      {link.note && <small className={link.hostWarning ? 'host-warning' : ''}>{link.note}</small>}
-                    </span>
-                    {link.size && <span className="menu-size num">{link.size}</span>}
-                  </button>
-                  <CopyButton text={link.url} />
-                </div>
+              {upload.links.map((link, linkIndex) => (
+                <LinkRow key={link.url} build={build} upload={upload} index={linkIndex} onDone={close} />
               ))}
             </div>
           ))}
@@ -262,15 +402,22 @@ interface AvailabilityPanelProps {
   onCheckTopic?(topic: ForumTopic): void
   /** Game name, used for the "search forums manually" fallback. */
   searchHint?: string
+  /** The Steam game, used to name downloads. Falls back to the topic. */
+  game?: GameRef
 }
 
-export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, searchHint }: AvailabilityPanelProps): ReactNode {
+export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, searchHint, game }: AvailabilityPanelProps): ReactNode {
   const navigate = useNavigate()
   const { login } = useAuthActions()
 
   if (state.status === 'idle') return null
 
   const result = state.status === 'done' ? state.result : undefined
+  const topicName = result?.topic?.title.replace(/^\s*(?:\[[^\]]*\]\s*)+/, '').trim()
+  const gameRef: GameRef = {
+    name: game?.name || topicName || 'Unknown game',
+    appId: game?.appId ?? result?.topic?.appId
+  }
 
   return (
     <section className="avail" aria-live="polite" aria-busy={state.status === 'running'}>
@@ -391,7 +538,9 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
       )}
 
       {result?.status === 'found' && (
-        <BuildTable builds={result.builds} compared={!!result.buildInfo} />
+        <GameContext.Provider value={gameRef}>
+          <BuildTable builds={result.builds} compared={!!result.buildInfo} />
+        </GameContext.Provider>
       )}
 
       {result && result.otherTopics.length > 0 && onCheckTopic && (

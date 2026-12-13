@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 're
 import {
   ArrowLeft,
   ArrowRight,
+  Download,
   LayoutGrid,
   MessagesSquare,
   Moon,
@@ -16,6 +17,7 @@ import {
 import { api } from '@renderer/lib/api'
 import { useSettings } from '@renderer/lib/settings'
 import { useAuthStatus } from '@renderer/lib/useAvailability'
+import { isActive, useDownloads } from '@renderer/lib/downloads'
 
 const scrollPositions = new Map<string, number>()
 
@@ -92,6 +94,7 @@ export function AppShell(): ReactNode {
   const navigate = useNavigate()
   useLocation() // re-render on navigation so the Back button state updates
   const { resolvedTheme, update } = useSettings()
+  const activeDownloads = useDownloads().filter(isActive).length
   useScrollRestoration(contentRef)
 
   useEffect(() => {
@@ -129,6 +132,11 @@ export function AppShell(): ReactNode {
           <NavLink to="/forums" className="nav-link">
             <MessagesSquare size={17} />
             <span>Forum search</span>
+          </NavLink>
+          <NavLink to="/downloads" className="nav-link">
+            <Download size={17} />
+            <span>Downloads</span>
+            {activeDownloads > 0 && <span className="chip-count nav-count">{activeDownloads}</span>}
           </NavLink>
           <NavLink to="/settings" className="nav-link">
             <Settings size={17} />

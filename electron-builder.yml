@@ -6,5 +6,7 @@ directories:
 files:
   - out/**
   - package.json
+asarUnpack:
+  - node_modules/7zip-bin/win/**/*
 win:
   target: dir

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, type AppApi, type IpcResult } from '@shared/ipc'
-import type { AvailabilityProgress } from '@shared/types'
+import type { AvailabilityProgress, DownloadEntry } from '@shared/types'
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
   const res = (await ipcRenderer.invoke(channel, ...args)) as IpcResult<T>
@@ -38,6 +38,33 @@ const api: AppApi = {
   settings: {
     get: () => invoke(IPC.settingsGet),
     set: (patch) => invoke(IPC.settingsSet, patch)
+  },
+  downloads: {
+    list: () => invoke(IPC.downloadsList),
+    start: (request) => invoke(IPC.downloadsStart, request),
+    cancel: (id) => invoke(IPC.downloadsCancel, id),
+    pause: (id) => invoke(IPC.downloadsPause, id),
+    resume: (id) => invoke(IPC.downloadsResume, id),
+    remove: (id) => invoke(IPC.downloadsRemove, id),
+    reveal: (id) => invoke(IPC.downloadsReveal, id),
+    applyEmulator: (id) => invoke(IPC.downloadsApplyEmulator, id),
+    restoreEmulator: (id) => invoke(IPC.downloadsRestoreEmulator, id),
+    chooseFolder: () => invoke(IPC.downloadsChooseFolder),
+    onChanged: (listener) => {
+      const wrapped = (_e: Electron.IpcRendererEvent, entries: DownloadEntry[]): void => listener(entries)
+      ipcRenderer.on(IPC.downloadsChanged, wrapped)
+      return () => ipcRenderer.removeListener(IPC.downloadsChanged, wrapped)
+    }
+  },
+  torrent: {
+    clients: (refresh) => invoke(IPC.torrentClients, refresh),
+    open: (url, client) => invoke(IPC.torrentOpen, url, client)
+  },
+  emulator: {
+    status: () => invoke(IPC.emulatorStatus),
+    latest: () => invoke(IPC.emulatorLatest),
+    install: (version) => invoke(IPC.emulatorInstall, version),
+    remove: () => invoke(IPC.emulatorRemove)
   },
   openExternal: (url) => invoke(IPC.openExternal, url),
   clearCache: () => invoke(IPC.clearCache)

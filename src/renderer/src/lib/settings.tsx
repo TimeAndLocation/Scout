@@ -7,6 +7,8 @@ interface SettingsContextValue {
   /** The theme actually applied, after resolving "system". */
   resolvedTheme: 'dark' | 'light'
   update(patch: Partial<Settings>): Promise<void>
+  /** Re-reads settings the main process changed on its own (folder picker, emulator install). */
+  reload(): Promise<void>
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null)
@@ -40,9 +42,13 @@ export function SettingsProvider({ children }: { children: ReactNode }): ReactNo
     setSettings(await api.settings.set(patch))
   }, [])
 
+  const reload = useCallback(async () => {
+    setSettings(await api.settings.get())
+  }, [])
+
   if (!settings) return null
 
-  return <SettingsContext.Provider value={{ settings, resolvedTheme, update }}>{children}</SettingsContext.Provider>
+  return <SettingsContext.Provider value={{ settings, resolvedTheme, update, reload }}>{children}</SettingsContext.Provider>
 }
 
 export function useSettings(): SettingsContextValue {

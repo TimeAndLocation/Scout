@@ -1,9 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { Monitor, Moon, Sun } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ExternalLink, Monitor, Moon, Sun } from 'lucide-react'
 import type { ThemePreference } from '@shared/types'
-import { api } from '@renderer/lib/api'
-import { formatRelative } from '@renderer/lib/format'
+import type { EmulatorRelease } from '@shared/types'
+import { api, errorInfo, type ErrorInfo } from '@renderer/lib/api'
+
+const GBE_REPO = 'https://github.com/Detanup01/gbe_fork'
+import { formatBytes, useTorrentClients } from '@renderer/lib/downloads'
+import { formatDate, formatRelative } from '@renderer/lib/format'
 import { useSettings } from '@renderer/lib/settings'
 import { clearAvailabilityCache, useAuthActions, useAuthStatus } from '@renderer/lib/useAvailability'
 import { Select } from '@renderer/components/Select'
@@ -63,6 +67,213 @@ function AccountSetting(): ReactNode {
           </button>
         )}
       </div>
+    </div>
+  )
+}
+
+function DownloadFolderSetting(): ReactNode {
+  const { settings, reload } = useSettings()
+  const [error, setError] = useState<string>()
+  return (
+    <div className="setting">
+      <div className="label">
+        <strong>Download folder</strong>
+        <p className="path-text" title={settings.downloadFolder}>{settings.downloadFolder}</p>
+        {error && <p className="setting-error">{error}</p>}
+      </div>
+      <div className="control">
+        <button
+          className="btn"
+          onClick={async () => {
+            setError(undefined)
+            try {
+              const folder = await api.downloads.chooseFolder()
+              if (folder) await reload()
+            } catch (err) {
+              setError(errorInfo(err).message)
+            }
+          }}
+        >
+          Change
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function TorrentClientSetting(): ReactNode {
+  const { settings, update } = useSettings()
+  const clients = useTorrentClients()
+  const options = [
+    ...clients.map((client) => ({ value: client.id, label: client.name })),
+    { value: 'system', label: 'System default' },
+    { value: 'ask', label: 'Ask each time' }
+  ]
+  const value = options.some((option) => option.value === settings.torrentClient) ? settings.torrentClient : 'ask'
+  const handler = clients.find((client) => client.magnetHandler)
+  return (
+    <div className="setting">
+      <div className="label">
+        <strong>Torrent client</strong>
+        <p>
+          {clients.length
+            ? `Opens magnet and .torrent links. Found ${clients.map((client) => client.name).join(', ')}.${handler ? ` Windows sends magnet links to ${handler.name}.` : ''}`
+            : 'No supported client found. System default uses the app Windows opens magnet links with. Copy link always works.'}
+        </p>
+      </div>
+      <div className="control">
+        <Select label="Torrent client" value={value} options={options} onChange={(torrentClient) => void update({ torrentClient })} align="right" />
+      </div>
+    </div>
+  )
+}
+
+function ReleaseFacts({ release }: { release: EmulatorRelease }): ReactNode {
+  return (
+    <span className="consent-facts">
+      <span className="badge">{release.version}</span>
+      <span className="badge">{formatBytes(release.size)}</span>
+      {release.publishedAt && <span className="badge">{formatDate(release.publishedAt)}</span>}
+      <button className="btn ghost sm" onClick={() => void api.openExternal(release.pageUrl)}>
+        Release page <ExternalLink size={12} />
+      </button>
+    </span>
+  )
+}
+
+function EmulatorSetting(): ReactNode {
+  const { settings, update, reload } = useSettings()
+  const qc = useQueryClient()
+  const status = useQuery({ queryKey: ['emulator-status'], queryFn: () => api.emulator.status() })
+  const [mode, setMode] = useState<'idle' | 'confirm' | 'update'>('idle')
+  const latest = useQuery({ queryKey: ['emulator-latest'], queryFn: () => api.emulator.latest(), enabled: mode !== 'idle', staleTime: 60_000, retry: false })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<ErrorInfo>()
+  const installed = status.data?.installed
+  const damaged = status.data?.damaged
+  const release = latest.data
+
+  async function refresh(): Promise<void> {
+    await qc.invalidateQueries({ queryKey: ['emulator-status'] })
+    await reload()
+  }
+
+  async function install(): Promise<void> {
+    if (!release) return
+    setBusy(true)
+    setError(undefined)
+    try {
+      await api.emulator.install(release.version)
+      setMode('idle')
+    } catch (err) {
+      setError(errorInfo(err))
+    } finally {
+      setBusy(false)
+      await refresh()
+    }
+  }
+
+  async function remove(): Promise<void> {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await api.emulator.remove()
+    } catch (err) {
+      setError(errorInfo(err))
+    } finally {
+      setBusy(false)
+      setMode('idle')
+      await refresh()
+    }
+  }
+
+  function toggle(next: boolean): void {
+    setError(undefined)
+    if (!next) {
+      setMode('idle')
+      void update({ autoEmulator: false })
+    } else if (installed) void update({ autoEmulator: true })
+    else setMode(mode === 'confirm' ? 'idle' : 'confirm')
+  }
+
+  const upToDate = mode === 'update' && release && installed && release.version === installed.version
+
+  return (
+    <div className="setting has-extra">
+      <div className="label">
+        <strong>Apply Goldberg emulator to Clean Steam files</strong>
+        <p>
+          {installed
+            ? `gbe_fork ${installed.version} is installed. Applied after a Clean Steam files download is extracted.`
+            : 'Uses gbe_fork to replace the Steam API DLLs in Clean Steam files downloads, so they run without Steam.'}
+        </p>
+      </div>
+      <div className="control">
+        {(busy || status.data?.busy) && <Spinner />}
+        <Switch label="Apply Goldberg emulator to Clean Steam files" checked={settings.autoEmulator && !!installed} onChange={toggle} />
+      </div>
+
+      {installed && mode !== 'confirm' && (
+        <div className="setting-extra row">
+          <button className="btn sm" disabled={busy} onClick={() => { setMode('update'); void latest.refetch() }}>
+            Check for updates
+          </button>
+          <button className="btn sm ghost danger" disabled={busy} onClick={() => void remove()}>
+            Remove
+          </button>
+          {mode === 'update' && latest.isFetching && <Spinner />}
+          {upToDate && <span className="setting-note">Up to date</span>}
+          {mode === 'update' && release && !upToDate && (
+            <>
+              <span className="setting-note">{release.version} is available</span>
+              <ReleaseFacts release={release} />
+              <button className="btn sm primary" disabled={busy} onClick={() => void install()}>
+                {busy ? 'Updating…' : 'Update'}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {!installed && mode === 'confirm' && (
+        <div className="setting-extra consent">
+          <strong>Install gbe_fork first</strong>
+          <ul>
+            <li>gbe_fork is the maintained fork of the Goldberg Steam Emulator. Scout downloads it from the Detanup01/gbe_fork releases on GitHub and checks the published checksum.</li>
+            <li>It installs to <code>{release?.folder ?? '%APPDATA%\\Scout\\tools\\gbe_fork\\<version>'}</code>. Scout only copies its steam_api DLLs and never runs it.</li>
+            <li>Antivirus tools often flag emulator DLLs as false positives and may block the install. If yours does, allow the folder above in it.</li>
+            <li>Applying it replaces steam_api.dll and steam_api64.dll in the download folder. The originals are backed up, and Downloads offers Restore.</li>
+            <li>Games with extra DRM, such as SteamStub or Denuvo, will not run with it alone.</li>
+          </ul>
+          <div className="consent-actions">
+            {latest.isFetching && <Spinner />}
+            {release && <ReleaseFacts release={release} />}
+            {latest.isError && <span className="setting-error">{errorInfo(latest.error).message}</span>}
+            <span className="consent-buttons">
+              <button className="btn sm ghost" disabled={busy} onClick={() => setMode('idle')}>Cancel</button>
+              <button className="btn sm primary" disabled={busy || !release} onClick={() => void install()}>
+                {busy ? 'Installing…' : 'Install and turn on'}
+              </button>
+            </span>
+          </div>
+        </div>
+      )}
+
+      {(error || (damaged && mode === 'idle')) && (
+        <div className="setting-extra row">
+          <span className="setting-error">{error?.message ?? damaged}</span>
+          {(error?.code === 'BLOCKED' || (!error && damaged)) && (
+            <button className="btn ghost sm" onClick={() => void api.openExternal(GBE_REPO)}>
+              gbe_fork on GitHub <ExternalLink size={12} />
+            </button>
+          )}
+          {!error && damaged && (
+            <button className="btn sm ghost danger" disabled={busy} onClick={() => void remove()}>
+              Remove
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -128,6 +339,22 @@ export function SettingsPage(): ReactNode {
             />
           </div>
         </div>
+      </section>
+
+      <section className="settings-group">
+        <h2>Downloads</h2>
+        <DownloadFolderSetting />
+        <div className="setting">
+          <div className="label">
+            <strong>Delete archives after extracting</strong>
+            <p>Removes the downloaded archive and all its parts once extraction succeeds. Nothing is deleted when extraction fails.</p>
+          </div>
+          <div className="control">
+            <Switch label="Delete archives after extracting" checked={settings.deleteArchives} onChange={(deleteArchives) => void update({ deleteArchives })} />
+          </div>
+        </div>
+        <TorrentClientSetting />
+        <EmulatorSetting />
       </section>
 
       <section className="settings-group">

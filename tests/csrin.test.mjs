@@ -67,3 +67,19 @@ test('retain host warnings, part numbers and compact hotfix labels', () => {
   assert.match(build.notes, /unsafe/)
   assert.deepEqual(build.links.slice(1).map(link => link.note), ['Part 1/2', 'Part 2/2'])
 })
+
+test('forum attachments are direct files unless they are torrents or screenshots', () => {
+  const html = fixture('topic').replace('RAM: 2 GB', `Build 7654321<br>
+    <a href="./download/file.php?id=11&amp;sid=abc">Game.part1.rar</a><br>
+    <a href="./download/file.php?id=12">Game.part2.rar</a><br>
+    <a href="./download/file.php?id=13">Torrent</a><br>
+    <a href="./download/file.php?id=14">screenshot.png</a><br>
+    <a href="https://example.invalid/v1.234/readme">Mirror</a>`)
+  const [build] = parseTopic(html).builds
+  assert.deepEqual(build.links.map(link => [link.url, link.kind, link.note]), [
+    ['https://cs.rin.ru/forum/download/file.php?id=11', 'direct', 'Part 1'],
+    ['https://cs.rin.ru/forum/download/file.php?id=12', 'direct', 'Part 2'],
+    ['https://cs.rin.ru/forum/download/file.php?id=13', 'torrent', undefined],
+    ['https://example.invalid/v1.234/readme', 'other', undefined]
+  ])
+})

@@ -146,6 +146,7 @@ export function GamePage(): ReactNode {
           onCancel={check.cancel}
           onCheckTopic={runTopic}
           searchHint={name}
+          game={{ name, appId }}
         />
 
         {d ? (

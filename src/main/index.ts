@@ -1,6 +1,7 @@
 import { app, BrowserWindow, nativeTheme, shell } from 'electron'
 import { join } from 'node:path'
 import { registerIpc } from './ipc'
+import { loadDownloads } from './downloads/manager'
 import { getSettings, loadSettings, onSettingsChange } from './services/settings'
 
 // Title bar overlay colours must match --bg in src/renderer/src/styles/tokens.css.
@@ -76,6 +77,7 @@ function createWindow(): void {
 app.whenReady().then(() => {
   app.setAppUserModelId('dev.local.scout')
   loadSettings()
+  loadDownloads()
   registerIpc()
   onSettingsChange((next, prev) => {
     if (next.theme !== prev.theme) applyTheme()
