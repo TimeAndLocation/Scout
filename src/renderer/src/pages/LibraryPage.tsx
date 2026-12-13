@@ -21,7 +21,7 @@ import {
 import type { GameExecutable, LibraryGame } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { formatBytes } from '@renderer/lib/downloads'
-import { formatDay, middlePath } from '@renderer/lib/format'
+import { formatDate, middlePath } from '@renderer/lib/format'
 import { formatPlayed, formatPlaytime, remember, remembered, useLibrary, useLibraryReady } from '@renderer/lib/library'
 import { useDismiss } from '@renderer/lib/useDismiss'
 import { Dialog } from '@renderer/components/Dialog'
@@ -73,16 +73,27 @@ function GameRow({ game, selected, showVersion }: { game: LibraryGame; selected:
       aria-current={selected ? 'page' : undefined}
       data-id={game.id}
     >
-      <GameIcon game={game} />
-      <span className="lib-row-name">
-        {game.name}
-        {showVersion && game.version && <small> {game.version}</small>}
+      <GameIcon game={game} size={28} />
+      <span className="lib-row-text">
+        <span className="lib-row-name">
+          {game.name}
+          {showVersion && game.version && <small> {game.version}</small>}
+        </span>
+        <span className="lib-row-meta">
+          {game.running ? (
+            <span className="running">Running now</span>
+          ) : game.installed === false ? (
+            <span className="missing">Folder missing</span>
+          ) : game.lastPlayedAt ? (
+            <>
+              <span className="num">{formatPlaytime(game.playtimeMs)}</span>
+              <span>{formatPlayed(game.lastPlayedAt)}</span>
+            </>
+          ) : (
+            <span>Not played yet</span>
+          )}
+        </span>
       </span>
-      {game.running ? (
-        <span className="lib-row-state running">Running</span>
-      ) : game.installed === false ? (
-        <span className="lib-row-state">Missing</span>
-      ) : null}
     </Link>
   )
 }
@@ -227,14 +238,6 @@ function RemoveDialog({ game, onClose, onRemoved }: { game: LibraryGame; onClose
 
 // ---------------------------------------------------------------- viewer
 
-const PIN: Record<string, { justify: string; align: string }> = {
-  BottomLeft: { justify: 'flex-start', align: 'flex-end' },
-  UpperLeft: { justify: 'flex-start', align: 'flex-start' },
-  CenterCenter: { justify: 'center', align: 'center' },
-  UpperCenter: { justify: 'center', align: 'flex-start' },
-  BottomCenter: { justify: 'center', align: 'flex-end' }
-}
-
 function Hero({ game }: { game: LibraryGame }): ReactNode {
   const [heroBroken, setHeroBroken] = useState(false)
   const [logoBroken, setLogoBroken] = useState(false)
@@ -245,26 +248,16 @@ function Hero({ game }: { game: LibraryGame }): ReactNode {
   const art = game.art
   const hero = !heroBroken ? art?.hero : undefined
   const fallback = !hero ? (art?.header ?? art?.capsule) : undefined
-  const pin = PIN[art?.logoPosition?.pinned ?? 'BottomLeft'] ?? PIN.BottomLeft
   const logo = art?.logo && !logoBroken ? art.logo : undefined
 
   return (
     <div className={`lib-hero${hero ? '' : ' plain'}`}>
       {hero && <img className="lib-hero-img" src={hero} alt="" onError={() => setHeroBroken(true)} />}
       {fallback && <img className="lib-hero-img blurred" src={fallback} alt="" />}
-      <div className="lib-logo-area" style={{ justifyContent: pin.justify, alignItems: pin.align }}>
+      {/* Steam often centres the logo over the character art. Scout pins it bottom-left over a scrim, as on the game page. */}
+      <div className="lib-logo-area">
         {logo ? (
-          <img
-            className="lib-logo"
-            src={logo}
-            alt={game.name}
-            style={{
-              width: `${Math.min(art?.logoPosition?.widthPct ?? 45, 60)}%`,
-              height: `${Math.min(art?.logoPosition?.heightPct ?? 55, 80)}%`,
-              objectPosition: `${pin.justify === 'center' ? 'center' : 'left'} ${pin.align === 'flex-start' ? 'top' : pin.align === 'center' ? 'center' : 'bottom'}`
-            }}
-            onError={() => setLogoBroken(true)}
-          />
+          <img className="lib-logo" src={logo} alt={game.name} onError={() => setLogoBroken(true)} />
         ) : (
           <h1 className="lib-hero-title">{game.name}</h1>
         )}
@@ -408,7 +401,7 @@ function InfoCard({ game, onExecutable }: { game: LibraryGame; onExecutable(): v
           </>
         )}
         <dt>Added</dt>
-        <dd className="num">{formatDay(game.addedAt)}</dd>
+        <dd className="num">{formatDate(game.addedAt)}</dd>
       </dl>
     </div>
   )
@@ -418,7 +411,7 @@ function AboutCard({ appId }: { appId: number }): ReactNode {
   const { data } = useQuery({ queryKey: ['details', appId], queryFn: () => api.steam.details(appId), staleTime: 30 * 60_000, retry: 0 })
   if (!data) return null
   return (
-    <div className="lib-card">
+    <div className="lib-about-block">
       <h3>About</h3>
       {data.shortDescription && <p className="lib-about">{data.shortDescription}</p>}
       <dl className="kv lib-facts">
@@ -740,7 +733,7 @@ export function LibraryPage(): ReactNode {
           </button>
           <button
             className="icon-btn"
-            title="Fetch artwork again"
+            data-tip="Fetch artwork again"
             aria-label="Fetch artwork again"
             onClick={() => void api.library.refresh().catch((err) => setAddError(errorInfo(err).message))}
           >

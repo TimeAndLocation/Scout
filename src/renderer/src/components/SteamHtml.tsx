@@ -56,10 +56,27 @@ function useWideMedia(ref: React.RefObject<HTMLDivElement | null>, html: string)
   }, [ref, html])
 }
 
+/**
+ * Many developers type headings in capitals. Lowercasing would break proper nouns,
+ * so those headings get a small, tracked label style that makes the capitals look meant.
+ */
+function useCapsHeadings(ref: React.RefObject<HTMLDivElement | null>, html: string): void {
+  useEffect(() => {
+    const root = ref.current
+    if (!root) return
+    for (const el of root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, .bb_tag')) {
+      const text = el.textContent?.trim() ?? ''
+      const letters = text.replace(/[^\p{L}]/gu, '')
+      el.classList.toggle('caps', letters.length >= 4 && letters === letters.toUpperCase() && letters !== letters.toLowerCase())
+    }
+  }, [ref, html])
+}
+
 export function SteamHtml({ html, className = '' }: { html: string; className?: string }): ReactNode {
   const clean = useMemo(() => sanitize(html), [html])
   const ref = useRef<HTMLDivElement>(null)
   useWideMedia(ref, clean)
+  useCapsHeadings(ref, clean)
 
   const onClick = (e: MouseEvent<HTMLDivElement>): void => {
     const a = (e.target as HTMLElement).closest('a')

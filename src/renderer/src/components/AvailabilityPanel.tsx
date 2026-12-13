@@ -58,7 +58,7 @@ function CopyButton({ text }: { text: string }): ReactNode {
     <button
       className="icon-btn"
       aria-label={copied ? 'Copied' : 'Copy link'}
-      title={copied ? 'Copied' : 'Copy link'}
+      data-tip={copied ? 'Copied' : 'Copy link'}
       onClick={async () => {
         await navigator.clipboard.writeText(text)
         setCopied(true)
@@ -590,7 +590,7 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
               </button>
             )}
             {done && (
-              <button className="icon-btn" onClick={onRun} aria-label="Check again" title="Check again">
+              <button className="icon-btn" onClick={onRun} aria-label="Check again" data-tip="Check again">
                 <RotateCw size={14} />
               </button>
             )}

@@ -4,6 +4,7 @@ import { Scale, ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { GameSummary } from '@shared/types'
 import { releaseYear, reviewBand } from '@renderer/lib/format'
 import { useLibrary } from '@renderer/lib/library'
+import { useTags } from './FilterBar'
 
 function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
   const [loaded, setLoaded] = useState(false)
@@ -19,6 +20,11 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
   const review = game.review?.tone !== 'none' ? game.review : undefined
   const band = reviewBand(review?.percent, review?.tone)
   const owned = useLibrary().some((entry) => entry.appId === game.appId)
+  const tags = useTags()
+  const tagNames = game.tagIds
+    .map((id) => tags.find((tag) => tag.id === id)?.name)
+    .filter((name): name is string => !!name)
+    .slice(0, 3)
 
   return (
     <Link to={`/game/${game.appId}`} state={{ summary: game }} className="game-tile">
@@ -40,6 +46,13 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
         />
         {failed && <span className="art-fallback">{game.name}</span>}
         {owned && <span className="tile-flag">In library</span>}
+        {tagNames.length > 0 && (
+          <span className="tile-tags" aria-hidden>
+            {tagNames.map((name) => (
+              <span key={name}>{name}</span>
+            ))}
+          </span>
+        )}
       </div>
       <div>
         <div className="title" title={game.name}>

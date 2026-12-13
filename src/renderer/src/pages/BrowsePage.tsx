@@ -227,12 +227,6 @@ export function BrowsePage(): ReactNode {
       </div>
 
       <div className="result-meta">
-        {hasFilters(query) && (
-          <button className="btn ghost sm" onClick={() => update({ tagIds: [] })}>
-            <X size={13} />
-            Clear tags
-          </button>
-        )}
         {results.isFetching && !results.isPending && !isFetchingNextPage && <Spinner label="Refreshing" />}
       </div>
 

@@ -230,10 +230,11 @@ export function AppShell(): ReactNode {
             <span>Downloads</span>
             {downloadCount > 0 && (
               <span
-                className={`nav-count num${failedDownloads ? ' attention' : ''}`}
+                className={`nav-count num${failedDownloads ? ' failed' : ''}`}
                 aria-label={[openDownloads && `${openDownloads} in progress`, failedDownloads && `${failedDownloads} failed`].filter(Boolean).join(', ')}
+                data-tip={[openDownloads && `${openDownloads} in progress`, failedDownloads && `${failedDownloads} failed`].filter(Boolean).join(', ')}
               >
-                {downloadCount}
+                {failedDownloads ? `${failedDownloads} failed` : openDownloads}
               </span>
             )}
           </NavLink>

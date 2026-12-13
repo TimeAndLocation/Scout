@@ -22,17 +22,26 @@ function platformList(p: GameDetails['platforms']): string {
  * Key art at full strength with the game's logo on it, like the Library. When
  * Steam has no logo, the capsule stands in for it.
  */
-function Hero({ appId, image, capsule, name }: { appId: number; image?: string; capsule?: string; name: string }): ReactNode {
+function Hero({ appId, image, capsule, name, pending }: { appId: number; image?: string; capsule?: string; name: string; pending: boolean }): ReactNode {
   const [failed, setFailed] = useState(false)
   const [logoFailed, setLogoFailed] = useState(false)
-  const src = !failed && image ? image : capsule
+  const [loaded, setLoaded] = useState(false)
+  const [logoLoaded, setLogoLoaded] = useState(false)
+  // Until the key art is known and painted, the hero shimmers instead of sitting empty.
+  const src = pending ? undefined : !failed && image ? image : capsule
+  useEffect(() => setLoaded(false), [src])
   return (
-    <div className="hero">
+    <div className={`hero${loaded ? ' loaded' : ' loading'}`}>
       {src && (
         <img
           className={`hero-img${src === capsule ? ' blurred' : ''}`}
           src={src}
           alt=""
+          data-loaded={loaded}
+          ref={(el) => {
+            if (el?.complete && el.naturalWidth > 0 && !loaded) setLoaded(true)
+          }}
+          onLoad={() => setLoaded(true)}
           onError={() => setFailed(true)}
         />
       )}
@@ -42,6 +51,8 @@ function Hero({ appId, image, capsule, name }: { appId: number; image?: string; 
             className="hero-logo"
             src={`https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/logo.png`}
             alt={name}
+            data-loaded={logoLoaded && loaded}
+            onLoad={() => setLogoLoaded(true)}
             onError={() => setLogoFailed(true)}
           />
         ) : capsule ? (
@@ -51,6 +62,26 @@ function Hero({ appId, image, capsule, name }: { appId: number; image?: string; 
         )}
       </div>
     </div>
+  )
+}
+
+/** The first few store features, with the rest one click away. */
+function FeatureList({ items }: { items: string[] }): ReactNode {
+  const [all, setAll] = useState(false)
+  const shown = all ? items : items.slice(0, 5)
+  return (
+    <>
+      <ul className="feature-list">
+        {shown.map((c) => (
+          <li key={c}>{c}</li>
+        ))}
+      </ul>
+      {items.length > 5 && (
+        <button className="btn ghost sm flush feature-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+          {all ? 'Show fewer' : `Show all ${items.length}`}
+        </button>
+      )}
+    </>
   )
 }
 
@@ -153,7 +184,7 @@ export function GamePage(): ReactNode {
       <StickyHeader watch={actionBarRef} image={d?.headerImage ?? summary?.headerImage} name={name}>
         <CheckAvailabilityButton label={checkLabel} running={running} disabled={!name} quiet={hasBuilds} depth={scanDepth} onCheck={runGame} />
       </StickyHeader>
-      <Hero key={appId} appId={appId} name={name} image={d?.heroImage} capsule={d?.headerImage ?? summary?.headerImage} />
+      <Hero key={appId} appId={appId} name={name} pending={!d} image={d?.heroImage} capsule={d?.headerImage ?? summary?.headerImage} />
 
       <div className="page" style={{ paddingTop: 0 }}>
         <div className="game-head">
@@ -168,7 +199,11 @@ export function GamePage(): ReactNode {
                   )}
                 </>
               ) : (
-                <span>{summary?.releaseDate ?? ' '}</span>
+                summary?.releaseDate ? (
+                  <span>{summary.releaseDate}</span>
+                ) : (
+                  <span className="skeleton" style={{ display: 'inline-block', height: 14, width: 260 }} aria-hidden />
+                )
               )}
             </p>
           </div>
@@ -191,7 +226,7 @@ export function GamePage(): ReactNode {
 
           <div className="facts">
             {review && review.tone !== 'none' && (
-              <button className="fact fact-link" onClick={openReviews} title="Read reviews">
+              <button className="fact fact-link" onClick={openReviews} data-tip="Read reviews">
                 <span className="k num">{review.count ? `${formatNumber(review.count)} reviews` : 'Reviews'}</span>
                 <span className="v">
                   {review.percent !== undefined && <span className={`num ${reviewBand(review.percent, review.tone)}`}>{review.percent}%</span>}
@@ -277,11 +312,7 @@ export function GamePage(): ReactNode {
               {d.categories.length > 0 && (
                 <div className="aside-block">
                   <h2 className="section-title">Features</h2>
-                  <ul className="feature-list">
-                    {d.categories.slice(0, 10).map((c) => (
-                      <li key={c}>{c}</li>
-                    ))}
-                  </ul>
+                  <FeatureList items={d.categories} />
                 </div>
               )}
 
@@ -296,13 +327,31 @@ export function GamePage(): ReactNode {
             </aside>
           </div>
         ) : (
-          <div className="game-body">
+          <div className="game-body" aria-busy="true" aria-label="Loading game details">
             <div>
-              <div className="skeleton" style={{ height: 20, width: '80%' }} />
-              <div className="skeleton" style={{ height: 20, width: '60%', marginTop: 10 }} />
-              <div className="skeleton" style={{ aspectRatio: '16 / 9', marginTop: 32 }} />
+              <div className="skeleton" style={{ height: 18, width: '82%' }} />
+              <div className="skeleton" style={{ height: 18, width: '58%', marginTop: 10 }} />
+              <div className="skeleton gallery-skeleton" />
+              <div className="gallery-strip-skeleton">
+                {[0, 1, 2, 3, 4].map((i) => (
+                  <div key={i} className="skeleton" />
+                ))}
+              </div>
             </div>
-            <div className="skeleton" style={{ height: 220 }} />
+            <div className="aside-skeleton">
+              <div className="skeleton" style={{ height: 16, width: 72 }} />
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="aside-skeleton-row">
+                  <div className="skeleton" style={{ height: 12, width: 64 }} />
+                  <div className="skeleton" style={{ height: 12, width: 96 }} />
+                </div>
+              ))}
+              <div className="skeleton" style={{ height: 16, width: 64, marginTop: 20 }} />
+              <div className="aside-skeleton-row">
+                <div className="skeleton" style={{ height: 22, width: 56 }} />
+                <div className="skeleton" style={{ height: 22, width: 76 }} />
+              </div>
+            </div>
           </div>
         )}
       </div>

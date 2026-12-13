@@ -4,6 +4,7 @@ import type { Screenshot } from '@shared/types'
 
 export function ScreenshotGallery({ shots }: { shots: Screenshot[] }): ReactNode {
   const [index, setIndex] = useState(0)
+  const [loadedSrc, setLoadedSrc] = useState<string>()
   const stripRef = useRef<HTMLDivElement>(null)
   const [edges, setEdges] = useState({ start: true, end: true })
 
@@ -46,8 +47,16 @@ export function ScreenshotGallery({ shots }: { shots: Screenshot[] }): ReactNode
 
   return (
     <div onKeyDown={onKey}>
-      <div className="gallery-main">
-        <img key={current.full} src={current.full} alt={`Screenshot ${index + 1} of ${shots.length}`} />
+      <div className={`gallery-main${loadedSrc === current.full ? '' : ' loading'}`}>
+        <img
+          key={current.full}
+          src={current.full}
+          alt={`Screenshot ${index + 1} of ${shots.length}`}
+          ref={(el) => {
+            if (el?.complete && el.naturalWidth > 0 && loadedSrc !== current.full) setLoadedSrc(current.full)
+          }}
+          onLoad={() => setLoadedSrc(current.full)}
+        />
       </div>
       <div className="gallery-strip-wrap">
         <div className="gallery-strip" role="tablist" aria-label="Screenshots" ref={stripRef}>
@@ -65,12 +74,12 @@ export function ScreenshotGallery({ shots }: { shots: Screenshot[] }): ReactNode
           ))}
         </div>
         {!edges.start && (
-          <button className="gallery-arrow prev" aria-label="Earlier screenshots" title="Earlier screenshots" onClick={() => page(-1)}>
+          <button className="gallery-arrow prev" aria-label="Earlier screenshots" data-tip="Earlier screenshots" onClick={() => page(-1)}>
             <ChevronLeft size={18} />
           </button>
         )}
         {!edges.end && (
-          <button className="gallery-arrow next" aria-label="More screenshots" title="More screenshots" onClick={() => page(1)}>
+          <button className="gallery-arrow next" aria-label="More screenshots" data-tip="More screenshots" onClick={() => page(1)}>
             <ChevronRight size={18} />
           </button>
         )}

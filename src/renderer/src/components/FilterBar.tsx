@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, X } from 'lucide-react'
 import type { BrowseQuery, SortOption, SteamTag } from '@shared/types'
 import { api } from '@renderer/lib/api'
 import { SORT_LABELS } from '@renderer/lib/browseParams'
@@ -10,7 +10,7 @@ import { Select } from './Select'
 /** Tags shown as one-click chips. Everything else lives in the tag picker. */
 const QUICK_TAGS = [19, 21, 122, 9, 599, 492, 1662, 1695, 3859, 1667, 701, 3810]
 
-function useTags(): SteamTag[] {
+export function useTags(): SteamTag[] {
   const { data } = useQuery({ queryKey: ['tags'], queryFn: () => api.steam.tags(), staleTime: Infinity })
   return data ?? []
 }
@@ -132,6 +132,12 @@ export function TagRow({ query, onChange, adult, onAdultChange }: TagRowProps): 
       </div>
       <div className="tag-row-end">
         <TagPicker selected={query.tagIds} onToggle={toggleTag} />
+        {query.tagIds.length > 0 && (
+          <button type="button" className="btn ghost sm tag-clear" onClick={() => onChange({ tagIds: [] })}>
+            <X size={13} />
+            Clear
+          </button>
+        )}
         <span className="row-divider" />
         <button
           type="button"

@@ -57,7 +57,7 @@ function ReviewItem({ review }: { review: SteamReview }): ReactNode {
         )}
         {review.postedAt && <time>{postedDate(review.postedAt)}</time>}
       </div>
-      <div ref={bodyRef} className={`review-body${expanded ? '' : ' clamped'}`}>
+      <div ref={bodyRef} className={`review-body${expanded ? '' : ' clamped'}${overflows && !expanded ? ' faded' : ''}`}>
         <SteamHtml html={review.html} />
       </div>
       {(overflows || expanded) && (
@@ -189,7 +189,7 @@ export function ReviewsDrawer({ appId, name, summary, onClose }: ReviewsDrawerPr
             <h2>Reviews</h2>
             <p>{name}</p>
           </div>
-          <button className="icon-btn" onClick={onClose} aria-label="Close reviews">
+          <button className="icon-btn tip-below" onClick={onClose} aria-label="Close reviews" data-tip="Close">
             <X size={18} />
           </button>
         </header>

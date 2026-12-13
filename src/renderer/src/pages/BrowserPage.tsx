@@ -18,8 +18,9 @@ import { supportedHost } from '@shared/hosts'
 import { api, errorInfo } from '@renderer/lib/api'
 import { useBrowserState } from '@renderer/lib/browser'
 import { formatBytes, useDownloads } from '@renderer/lib/downloads'
-import { hostOf } from '@renderer/lib/format'
-import { Spinner, StatePanel } from '@renderer/components/ui'
+import { formatRelative, hostOf } from '@renderer/lib/format'
+import type { DownloadEntry } from '@shared/types'
+import { Spinner } from '@renderer/components/ui'
 
 function CopyChip({ label, text }: { label: string; text: string }): ReactNode {
   const [copied, setCopied] = useState(false)
@@ -38,6 +39,81 @@ function CopyChip({ label, text }: { label: string; text: string }): ReactNode {
       <code>{text}</code>
       {copied ? <Check size={12} /> : <Copy size={12} />}
     </button>
+  )
+}
+
+/** The browser chrome with nothing loaded: the controls are there, but idle. */
+function IdleBar(): ReactNode {
+  return (
+    <div className="browser-bar idle" aria-label="Browser controls">
+      <div className="browser-nav">
+        <button type="button" className="icon-btn" disabled aria-label="Back">
+          <ArrowLeft size={15} />
+        </button>
+        <button type="button" className="icon-btn" disabled aria-label="Forward">
+          <ArrowRight size={15} />
+        </button>
+        <button type="button" className="icon-btn" disabled aria-label="Reload">
+          <RotateCw size={14} />
+        </button>
+      </div>
+      <div className="browser-url">
+        <Globe size={12} className="browser-lock" />
+        <span>No page open</span>
+      </div>
+    </div>
+  )
+}
+
+/** Pages Scout opened for downloads before. Each one opens again in this browser. */
+function RecentPages({ entries }: { entries: DownloadEntry[] }): ReactNode {
+  const [busy, setBusy] = useState<string>()
+  const [error, setError] = useState<string>()
+  async function reopen(entry: DownloadEntry): Promise<void> {
+    setBusy(entry.id)
+    setError(undefined)
+    try {
+      await api.downloads.openBrowser({
+        game: entry.game,
+        version: entry.version,
+        appId: entry.appId,
+        flavor: entry.flavor,
+        passwords: entry.postPasswords,
+        links: [{ label: hostOf(entry.sourceUrl), url: entry.sourceUrl, kind: 'filehost' }],
+        selected: 0
+      })
+    } catch (err) {
+      setError(errorInfo(err).message)
+    } finally {
+      setBusy(undefined)
+    }
+  }
+  return (
+    <section className="browser-recent" aria-labelledby="browser-recent-title">
+      <h2 id="browser-recent-title" className="section-title">
+        Opened recently
+      </h2>
+      {error && <p className="form-error">{error}</p>}
+      <ul>
+        {entries.map((entry) => (
+          <li key={entry.id}>
+            <button type="button" onClick={() => void reopen(entry)} disabled={!!busy}>
+              <span className="browser-recent-icon" aria-hidden>
+                {busy === entry.id ? <Spinner /> : <Globe size={16} />}
+              </span>
+              <span className="browser-recent-text">
+                <strong>
+                  {entry.game} <span>{entry.version}</span>
+                </strong>
+                <small>{hostOf(entry.sourceUrl)}</small>
+              </span>
+              <span className="browser-recent-when num">{formatRelative(entry.createdAt)}</span>
+              <span className="browser-recent-open">Open again</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -119,22 +195,34 @@ export function BrowserPage(): ReactNode {
   }
 
   if (!browser.open) {
+    const recent = downloads
+      .filter((entry) => entry.status === 'browser' && /^https?:/i.test(entry.sourceUrl))
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 5)
     return (
-      <div className="page">
-        <header className="page-header">
-          <h1 className="page-title">Browser</h1>
-        </header>
-        <StatePanel
-          icon={<Globe size={30} />}
-          title="No page open"
-          actions={
+      <div className="browser-page">
+        <IdleBar />
+        <div className="browser-idle">
+          <header className="page-header">
+            <div className="page-heading">
+              <h1 className="page-title">Browser</h1>
+              <span className="page-sub">No page open</span>
+            </div>
             <button className="btn" onClick={() => navigate('/downloads')}>
-              View Downloads
+              <Download size={15} />
+              View downloads
             </button>
-          }
-        >
-          Links from a build's Download menu that need a web page open right here so Scout can capture the download automatically.
-        </StatePanel>
+          </header>
+          <p className="browser-idle-lede">
+            File hosts that need a web page open here instead of in your system browser. Click the download on the page and Scout tracks,
+            extracts and adds it to your library.
+          </p>
+          {recent.length > 0 ? (
+            <RecentPages entries={recent} />
+          ) : (
+            <p className="browser-idle-hint">Choose a file host from a build's Download menu on a game page to open it here.</p>
+          )}
+        </div>
       </div>
     )
   }
@@ -166,30 +254,30 @@ export function BrowserPage(): ReactNode {
         <div className="browser-nav">
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn tip-below"
             disabled={!browser.canGoBack}
             onClick={() => void api.browser.navigate('back')}
             aria-label="Back"
-            title="Back"
+            data-tip="Back"
           >
             <ArrowLeft size={15} />
           </button>
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn tip-below"
             disabled={!browser.canGoForward}
             onClick={() => void api.browser.navigate('forward')}
             aria-label="Forward"
-            title="Forward"
+            data-tip="Forward"
           >
             <ArrowRight size={15} />
           </button>
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn tip-below"
             onClick={() => void api.browser.navigate(browser.loading ? 'stop' : 'reload')}
             aria-label={browser.loading ? 'Stop' : 'Reload'}
-            title={browser.loading ? 'Stop' : 'Reload'}
+            data-tip={browser.loading ? 'Stop' : 'Reload'}
           >
             {browser.loading ? <X size={15} /> : <RotateCw size={14} />}
           </button>
@@ -232,19 +320,19 @@ export function BrowserPage(): ReactNode {
           </button>
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn tip-below"
             onClick={() => void api.browser.openExternal()}
             aria-label="Open in system browser"
-            title="Open in system browser"
+            data-tip="Open in system browser"
           >
             <ExternalLink size={14} />
           </button>
           <button
             type="button"
-            className="icon-btn"
+            className="icon-btn tip-below"
             onClick={() => void handleClose()}
             aria-label="Close browser"
-            title="Close browser"
+            data-tip="Close browser"
           >
             <X size={15} />
           </button>
@@ -286,10 +374,10 @@ export function BrowserPage(): ReactNode {
             </button>
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn tip-below"
               onClick={() => void api.browser.dismissPopup()}
               aria-label="Dismiss popup notice"
-              title="Dismiss"
+              data-tip="Dismiss"
             >
               <X size={13} />
             </button>

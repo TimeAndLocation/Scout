@@ -50,8 +50,15 @@ function TopicDetail({ topic }: { topic: ForumTopic }): ReactNode {
   return (
     <div>
       <div className="topic-head">
-        <h2>{topic.title}</h2>
-        {topic.forumName && <p className="m">in {topic.forumName}</p>}
+        <div className="topic-title-row">
+          <h2>{topic.title}</h2>
+        </div>
+        {(topic.forumName || topic.replies !== undefined) && (
+          <p className="m">
+            {topic.forumName && <span>{topic.forumName}</span>}
+            {topic.replies !== undefined && <span className="num">{formatNumber(topic.replies)} replies</span>}
+          </p>
+        )}
         <div className="actions">
           <CheckAvailabilityButton
             label={check.state.status === 'done' ? 'Check again' : 'Check this topic'}
@@ -70,22 +77,10 @@ function TopicDetail({ topic }: { topic: ForumTopic }): ReactNode {
           <dl className="kv">
             <dt>Status</dt>
             <dd>Not checked yet</dd>
-            {topic.forumName && (
-              <>
-                <dt>Forum</dt>
-                <dd>{topic.forumName}</dd>
-              </>
-            )}
             {topic.author && (
               <>
                 <dt>Started by</dt>
                 <dd>{topic.author}</dd>
-              </>
-            )}
-            {topic.replies !== undefined && (
-              <>
-                <dt>Replies</dt>
-                <dd className="num">{formatNumber(topic.replies)}</dd>
               </>
             )}
             {topic.views !== undefined && (
@@ -105,6 +100,17 @@ function TopicDetail({ topic }: { topic: ForumTopic }): ReactNode {
             A check lists the builds in this topic with their versions, sizes and download links. Scout reads the newest pages first, so recent
             uploads show up even in long topics.
           </p>
+        </section>
+      )}
+      {check.state.status === 'idle' && (
+        <section className="topic-preview" aria-label="Builds">
+          <div className="topic-preview-head" aria-hidden>
+            <span>Version</span>
+            <span>Type</span>
+            <span>Size</span>
+            <span>Updated</span>
+          </div>
+          <p className="topic-preview-empty">Run a check to list the builds in this topic.</p>
         </section>
       )}
       <AvailabilityPanel state={check.state} onRun={() => run()} onCancel={check.cancel} />
@@ -226,6 +232,7 @@ export function ForumsPage(): ReactNode {
       .slice(0, 8)
     return (
       <div className="page forums-start">
+        <div className="forums-start-inner">
         <header className="page-header">
           <h1 className="page-title">Forum search</h1>
         </header>
@@ -265,6 +272,7 @@ export function ForumsPage(): ReactNode {
             </ul>
           </section>
         )}
+        </div>
       </div>
     )
   }

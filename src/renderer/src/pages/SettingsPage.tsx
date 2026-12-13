@@ -333,6 +333,17 @@ export function SettingsPage(): ReactNode {
   const { settings, update } = useSettings()
   const qc = useQueryClient()
   const [cleared, setCleared] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
+
+  // The title stays pinned; a hairline appears under it once the form scrolls.
+  useEffect(() => {
+    const root = document.getElementById('content')
+    if (!root) return
+    const onScroll = (): void => setScrolled(root.scrollTop > 4)
+    onScroll()
+    root.addEventListener('scroll', onScroll, { passive: true })
+    return () => root.removeEventListener('scroll', onScroll)
+  }, [])
 
   useEffect(() => {
     if (!cleared) return
@@ -342,7 +353,7 @@ export function SettingsPage(): ReactNode {
 
   return (
     <div className="page settings">
-      <header className="page-header">
+      <header className={`page-header settings-header${scrolled ? ' stuck' : ''}`}>
         <h1 className="page-title">Settings</h1>
       </header>
 
