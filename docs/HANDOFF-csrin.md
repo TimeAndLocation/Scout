@@ -25,6 +25,27 @@ You don't need to touch the UI, IPC, or Steam code. All of this works today with
   - Everything shares the persistent session partition `persist:csrin`, so cookies survive restarts.
 - **Sample data.** `src/main/availability/mock.ts` returns made-up results. It's a good reference for what a full result looks like.
 
+## How the UI shows your results
+
+The user went through a few rounds of UI changes, and the main request was that results be easy to skim rather than read. The panel (`src/renderer/src/components/AvailabilityPanel.tsx`) shows builds as a table, one line per build. What you put in each field decides how that table reads, so keep the visible fields short.
+
+| Column or control | Comes from | Keep it like |
+| --- | --- | --- |
+| Version | `label` | `v1.4.2`, `Build 18234411`, `Day-one release`. Never the post title or a sentence. |
+| Status badge | `match`, filled in by the service | Nothing to do. Hovering the badge shows `match.detail`. |
+| Type | `flavor` | `Clean Steam files`, `Repack`, `Goldberg emu`. A few words. |
+| Size | the first link in `links` that has `size` | `47.2 GB` |
+| Posted | `postedAt` | ISO string. The UI shows "3 days ago" or a date. |
+| Download button | `links` | With one link, the button opens it directly. With several, it opens a mirror list showing each link's `label`, `host`, `note` and `size`, plus a copy button. Give every link a distinct `label` such as the host name, `Torrent` or `Magnet`. Don't label them all "Download". |
+| Expanded row (click the line) | `match.detail`, `notes`, `sourcePostUrl` | `notes` is one or two sentences from the post. `sourcePostUrl` becomes a "View post" button. |
+
+Other parts of the panel:
+
+- **Order.** The service sorts builds by match status (Latest first, Older builds last). Within each status it keeps your order, so return the newest builds first. The first row's Download button is highlighted as the recommended pick.
+- **"Open topic"** in the panel header uses `topic.url`.
+- **"Wrong topic? Try another"** lists `otherTopics` by `title` and `forumName`. Clicking one runs `checkTopic` on it.
+- **Forum search** (`src/renderer/src/pages/ForumsPage.tsx`) lists each topic's `title`, `forumName`, `replies` and `lastPostAt`. The detail pane also shows `author` and `views`. All of these are optional, so leave out what the forum doesn't show.
+
 ## What I verified on cs.rin.ru (2026-12-13)
 
 - Every first request returns HTTP 401 with a page titled `CS RIN - Security check`. An inline script sets a `securitytoken` cookie and redirects through `/securitycheck/<path>`. Plain curl or `net.fetch` can't get past it.
@@ -46,14 +67,14 @@ I never signed in, so these are guesses you need to check against the real pages
 2. **Fix sign-in detection** in `client.ts` if the real markup needs it. The sidebar and Settings should show "Signed in as <name>".
 3. **`searchForums(query)`.** Run the phpBB search, likely `search.php` with `keywords`, topic titles only, results shown as topics, and map each row to a `ForumTopic`. Fill `id` with the topic ID from `t=`, and fill `url`, `title`, `forumName`, `replies`, `views` and `lastPostAt` when the row has them. If the forum says you must sign in to search, throw `LOGIN_REQUIRED`. If it hits a search flood limit, throw an `AppError` whose message tells the user how long to wait.
 4. **`checkTopic({ url, appId?, title? })`.** Fetch the topic, follow pagination (phpBB uses `&start=N`), and split it into `BuildCandidate`s. Usually that's one per post that has download links. From each post, extract:
-   - `links`. Set `kind` from the URL: `magnet:` is `magnet`, `.torrent` is `torrent`, known file hosts are `filehost`. Put the host name in `host`, and any size or part count in `size` or `note`.
+   - `links`. Set `kind` from the URL: `magnet:` is `magnet`, `.torrent` is `torrent`, known file hosts are `filehost`. Put the host name in `host`, and any size or part count in `size` or `note`. See the table above for how labels show up in the mirror list.
    - `buildId`. Posts often say "Build 12345678". This is the strongest signal for the matcher.
    - `version`, such as "v1.4.2" or "Hotfix #36". It gets matched against Steam patch-note titles.
-   - `postedAt` as an ISO string, `sourcePostUrl` as a link to that post (`viewtopic.php?p=<id>#p<id>`), and a short `label`.
+   - `postedAt` as an ISO string, `sourcePostUrl` as a link to that post (`viewtopic.php?p=<id>#p<id>`), a short `label`, and `flavor` if the post says what kind of upload it is.
    - If a Steam store link appears in the first post, set `topic.appId`. The service then cross-checks builds even when the check started from Forum search.
    - If links are hidden because you're signed out, throw `LOGIN_REQUIRED`. Don't return zero builds.
-5. **`checkGame({ appId, name })`.** Find the topic, then reuse `checkTopic`. A good order: search titles for the game name, prefer the topic whose first post links `store.steampowered.com/app/<appId>`, and put the runners-up in `otherTopics`, which the UI shows as "Wrong topic? Check one of these instead". If nothing matches, return `status: 'not-found'` with a message. Titles on the forum may differ from Steam's, so strip ™ and ®, edition suffixes and punctuation before searching.
-6. **Turn on the real provider.** Set `useMockAvailability: false` in `DEFAULT_SETTINGS` (`src/shared/types.ts`). Existing installs saved `true` in `%APPDATA%/Scout/settings.json`, so the default alone won't flip it. Add a one-time migration in `loadSettings()` (`src/main/services/settings.ts`), or tell the user to switch it off in Settings.
+5. **`checkGame({ appId, name })`.** Find the topic, then reuse `checkTopic`. A good order: search titles for the game name, prefer the topic whose first post links `store.steampowered.com/app/<appId>`, and put the runners-up in `otherTopics`, which the UI shows as "Wrong topic? Try another". If nothing matches, return `status: 'not-found'` with a message. Titles on the forum may differ from Steam's, so strip ™ and ®, edition suffixes and punctuation before searching.
+6. **Turn on the real provider.** Set `useMockAvailability: false` in `DEFAULT_SETTINGS` (`src/shared/types.ts`). Existing installs saved `true` in `%APPDATA%/Scout/settings.json`, so the default alone won't flip it. Add a one-time migration in `loadSettings()` (`src/main/services/settings.ts`), or tell the user to switch it off in Settings. That file holds other settings too (theme, region, adult content), so change only `useMockAvailability`.
 
 ## Rules of the road
 
@@ -80,9 +101,10 @@ I never signed in, so these are guesses you need to check against the real pages
 
 - Forum search returns real topics for a few common games.
 - Check availability on a popular game finds its topic and lists real builds with working links, and at least one build gets a "Latest" or "Older build" badge from the matcher.
+- The build table reads cleanly: short version labels, a short Type, sizes where the post gives them, and distinct names in each mirror list.
 - Signed out, the check shows the sign-in prompt. After signing in from that prompt, it reruns and succeeds.
 - Cancel works mid-check.
 - Sample data is off by default, and the "Sample data" badge no longer appears.
 - `npm run typecheck` and `npm run build` pass.
 
-Screenshots of the current UI are in `docs/screenshots/`.
+Screenshots of the current UI are in `docs/screenshots/`. `availability-sample.png` shows the build table with the mirror list open, filled with sample data.
