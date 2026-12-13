@@ -1,6 +1,6 @@
 import { load, type CheerioAPI, type Cheerio } from 'cheerio'
-import type { Element } from 'domhandler'
-import type { BuildCandidate, DownloadLink, ForumTopic } from '@shared/types'
+import type { AnyNode, Element } from 'domhandler'
+import type { BuildUpload, DownloadLink, ForumTopic, Uploader, UploaderProfile } from '@shared/types'
 
 export const CSRIN_ORIGIN = 'https://cs.rin.ru'
 export const CSRIN_FORUM = `${CSRIN_ORIGIN}/forum`
@@ -74,6 +74,51 @@ function count(value: string): number | undefined {
   return /^\d+$/.test(digits) ? Number(digits) : undefined
 }
 
+const ACCOUNT = { newDays: 30, establishedDays: 180, establishedPosts: 50, trustedDays: 730, trustedPosts: 1000 }
+
+export function scoreUploader(profile: UploaderProfile, now: number): Uploader {
+  const { rank, posts, joinedAt } = profile
+  const age = joinedAt ? Math.floor((now - Date.parse(joinedAt)) / 86_400_000) : NaN
+  const reasons: string[] = []
+  if (rank) reasons.push(`Rank: ${rank}`)
+  if (posts !== undefined) reasons.push(`${posts.toLocaleString('en-US')} forum ${posts === 1 ? 'post' : 'posts'}`)
+  if (joinedAt && Number.isFinite(age)) reasons.push(`Joined ${new Date(joinedAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}`)
+  let trust: Uploader['trust'] = 'unknown'
+  if (/^(?:permanently )?(?:banned|suspended)$/i.test(rank ?? '')) trust = 'flagged'
+  else if (age < ACCOUNT.newDays) trust = 'new'
+  else if (/^(?:(?:global |super )?moderator|administrator|trusted uploader)$/i.test(rank ?? '') ||
+    (age >= ACCOUNT.trustedDays && (posts ?? 0) >= ACCOUNT.trustedPosts)) trust = 'trusted'
+  else if (age >= ACCOUNT.establishedDays && (posts ?? 0) >= ACCOUNT.establishedPosts) trust = 'established'
+  else reasons.push('Not enough forum history to rate')
+  return { ...profile, trust, reasons }
+}
+
+function postAuthor(container: Cheerio<AnyNode>, now: number): Uploader | undefined {
+  const name = clean(container.find('.postauthor, .postprofile .username, .postprofile .username-coloured').not('.postbody *').first().text())
+  if (!name) return
+  const profile = container.find('.profile, .postprofile').not('.postbody *')
+  const rank = clean(profile.find('td.postdetails, .profile-rank').first().text())
+  const details = clean(profile.find('span.postdetails, .profile-joined, .profile-posts').text())
+  const joined = details.match(/Joined:\s*(.+?)(?=Posts:|Location:|$)/i)?.[1]
+  const posts = details.match(/Posts:\s*([\d,]+)/i)?.[1]
+  const href = container.find('div.gensmall a[href*="mode=viewprofile"]:has(img[alt="Profile"]), .postprofile a[href*="mode=viewprofile"]')
+    .not('.postbody *').first().attr('href')
+  const userId = href && URL.parse(href, `${CSRIN_FORUM}/`)?.searchParams.get('u')
+  return scoreUploader({
+    name, rank: rank || undefined, posts: posts ? count(posts) : undefined,
+    joinedAt: joined ? timestamp(joined, now) : undefined,
+    profileUrl: userId && /^[1-9]\d*$/.test(userId) ? `${CSRIN_FORUM}/memberlist.php?mode=viewprofile&u=${userId}` : undefined
+  }, now)
+}
+
+function postDate(container: Cheerio<AnyNode>, now: number): string | undefined {
+  const metadata = container.find('.gensmall, .notice, .edited').not('.postbody *')
+  const edit = metadata.filter((index) => /^Last edited by /i.test(clean(metadata.eq(index).text()))).first()
+  const edited = clean(edit.text()).match(/^Last edited by .+? on (.*?)(?:,? edited \d+ times? in total\.?|$)/i)?.[1]
+  const posted = container.find('time').not('.postbody *').first().attr('datetime') || clean(metadata.first().text()).split(/Posted:\s*/i).pop()!
+  return (edited ? timestamp(edited, now) : undefined) ?? timestamp(posted, now)
+}
+
 export function parseSearch(html: string, now = Date.now()) {
   const dom = load(html)
   const topics = new Map<string, ForumTopic>()
@@ -125,8 +170,9 @@ const FILE_HOSTS = [
 ]
 const HOST_WARNING = 'The forum flags this file host as potentially unsafe.'
 const SIZE = /\b(\d+(?:[.,]\d+)?)\s*([kmgt]i?b)\b/i
-const BUILD = /\bbuild(?:[ ._-]*id)?[ .:#=_-]*(\d{4,10})\b/i
+const BUILD = /\b(?:build(?:[ ._-]*id)?[ .:#=_-]*|b(?=\d{7,10}\b))(\d{4,10})\b/i
 const VERSION = /(?:^|[^\p{L}\d])v(?:er(?:sion)?)?\.?\s*[:#-]?\s*(\d+(?:\.\d+){1,5}[a-z]?|\d{5,10})(?!\d)/iu
+const BARE_VERSION = /\b(\d{1,3}\.\d+\.\d{5,}(?:\.\d+)*[a-z]?)\b/i
 
 function sizeOf(text: string): string | undefined {
   const size = text.match(SIZE)
@@ -159,7 +205,7 @@ function download(href: string, caption: string, warned: boolean): DownloadLink 
   const note = part ? `Part ${part[1]}${part[2] ? `/${part[2]}` : ''}` : caption.match(/\b\d+ parts?\b/i)?.[0]
   return {
     url: url.href, host, kind, label: kind === 'torrent' ? 'Torrent' : host,
-    size: sizeOf(caption), note: warned ? HOST_WARNING : note
+    size: sizeOf(caption), hostWarning: warned, note: warned ? HOST_WARNING : note
   }
 }
 
@@ -168,11 +214,55 @@ function flavor(text: string): string | undefined {
   if (/\b(?:clean steam files?|csf)\b/i.test(text)) return 'Clean Steam files'
   if (/\bgoldberg\b/i.test(text)) return 'Goldberg emu'
   if (/\b(?:gog|drm[ -]free)\b/i.test(text)) return 'DRM-free'
-  if (/\b(?:update only|patch only|incremental update)\b/i.test(text)) return 'Update only'
   return
 }
 
-function parseBuilds(dom: CheerioAPI, body: Cheerio<Element>, postId: string, postedAt?: string): BuildCandidate[] {
+function patchLabel(text: string): string | undefined {
+  const normalized = text.replace(/[._-]+/g, ' ')
+  if (/\bcrack\s*only\b/i.test(normalized)) return 'Crack only'
+  if (/\b(?:update only|incremental update|delta update|update from|xdelta)\b/i.test(normalized)) return 'Update only'
+  if (/\b(?:hotfix|fix(?:es)?|patch(?:es)?)\b(?!\s+(?:notes?|included|applied|history|changelog|level)\b)/i.test(normalized) &&
+    !/\b(?:includes?|with|plus|and)\s+(?:the |a )?(?:hotfix|fix|patch)\b/i.test(normalized)) return 'Patch or fix'
+  return
+}
+
+function tinyFile(size: string | undefined): boolean {
+  const match = size?.match(SIZE)
+  if (!match) return false
+  const amount = Number(match[1].replace(',', '.'))
+  return /^k/i.test(match[2]) ? amount < 10240 : /^m/i.test(match[2]) && amount < 10
+}
+
+function downloadSize(text: string, links: DownloadLink[]): string | undefined {
+  const size = sizeOf(text.match(/(?:archive size|download size|repack size|^size)\s*:?\s*[^\n]+/im)?.[0] ?? '') ||
+    sizeOf(text.match(/\d+(?:[.,]\d+)?\s*[kmgt]i?b\s+(?:download|compressed)/i)?.[0] ?? '')
+  if (size) return size
+  const sizes = text.match(/\b\d+(?:[.,]\d+)?\s*[kmgt]i?b\b/gi) ?? []
+  const hasTorrent = links.some((link) => link.kind === 'torrent')
+  const candidates = hasTorrent ? sizes.filter((value) => !tinyFile(value)) : sizes
+  return candidates.length === 1 ? sizeOf(candidates[0]) : undefined
+}
+
+function splitLinks(text: string, links: DownloadLink[]): { links: DownloadLink[]; small: boolean }[] {
+  const size = downloadSize(text, links)
+  const separateSizes = tinyFile(size) && links.some((link) => link.size)
+  const parts = text.match(/\b\d+ parts?\b/i)?.[0]
+  const regular: DownloadLink[] = []
+  const small: DownloadLink[] = []
+  for (const link of links) {
+    if (link.kind === 'torrent' && tinyFile(link.size)) {
+      link.note = [link.note, `Torrent file: ${link.size}`].filter(Boolean).join(', ')
+      link.size = undefined
+    }
+    if (!separateSizes) link.size ??= size
+    link.note ??= parts
+    if (tinyFile(link.size) && !/\bpart/i.test(link.note ?? '') && link.kind !== 'torrent') small.push(link)
+    else regular.push(link)
+  }
+  return [{ links: regular, small: false }, { links: small, small: true }].filter((set) => set.links.length)
+}
+
+function parseBuilds(dom: CheerioAPI, body: Cheerio<Element>, postId: string, postedAt?: string, uploader?: Uploader): BuildUpload[] {
   body.find('script, style, blockquote, .signature, .codeheader, .link_unsafe_note, .tooltip, del, s, strike').remove()
   body.find('.quotetitle').each((_, title) => { dom(title).next('.quotecontent').remove() }).remove()
   body.find('br').replaceWith('\n')
@@ -190,21 +280,26 @@ function parseBuilds(dom: CheerioAPI, body: Cheerio<Element>, postId: string, po
     const link = download(href.replace(/[),.;\]]+$/, ''), '', false)
     return link ? token(link) : ''
   })
-  type Group = { text: string; links: DownloadLink[]; buildId?: string; version?: string }
+  type Group = { text: string; links: DownloadLink[]; buildId?: string; version?: string; patch?: string }
   const groups: Group[] = []
   let group: Group = { text: '', links: [] }
   for (const line of text.split('\n')) {
     const nextId = line.match(BUILD)?.[1]
-    const nextVersion = line.match(VERSION)?.[1]
+    const detected = line.match(VERSION)?.[1] ?? line.match(BARE_VERSION)?.[1]
+    const nextVersion = detected && !/^\d{1,2}\.\d{1,2}\.20\d\d$/.test(detected) ? detected : undefined
     const newBuild = nextId && group.buildId && nextId !== group.buildId
     const newVersion = nextVersion && group.version && nextVersion !== group.version
-    if (group.links.length && (newBuild || newVersion)) {
+    const info = clean(line.replace(/\u0001\d+\u0002/g, ''))
+    const patch = patchLabel(info)
+    const changesType = (line.includes('\u0001') || info.length < 50) &&
+      (group.patch ? !patch && /\b(?:full (?:game|build)|clean steam files|csf|repack)\b/i.test(info) : patch)
+    if (group.links.length && (newBuild || newVersion || changesType)) {
       groups.push(group)
-      group = { text: '', links: [] }
+      group = newBuild || newVersion ? { text: '', links: [] } : { text: '', links: [], buildId: group.buildId, version: group.version }
     }
     group.buildId ??= nextId
     group.version ??= nextVersion
-    const info = clean(line.replace(/\u0001\d+\u0002/g, ''))
+    if (!group.links.length) group.patch ??= patch
     group.text += `\n${info}`
     for (const match of line.matchAll(/\u0001(\d+)\u0002/g)) {
       const link = links[Number(match[1])]
@@ -218,25 +313,21 @@ function parseBuilds(dom: CheerioAPI, body: Cheerio<Element>, postId: string, po
     }
   }
   if (group.links.length) groups.push(group)
-  return groups.map(({ text, links, buildId, version: number }, index) => {
+  return groups.flatMap(({ text, links, buildId, version: number, patch }, index) => {
     const version = number || text.match(/\bhotfix\s*#?\s*\d+\b/i)?.[0]
-    const size = sizeOf(text.match(/(?:archive size|download size|^size)\s*:?\s*[^\n]+/im)?.[0] ?? '') ||
-      sizeOf(text.match(/\d+(?:[.,]\d+)?\s*[kmgt]i?b\s+(?:download|compressed)/i)?.[0] ?? '') ||
-      (text.match(/\b\d+(?:[.,]\d+)?\s*[kmgt]i?b\b/gi)?.length === 1 ? sizeOf(text) : undefined)
-    const parts = text.match(/\b\d+ parts?\b/i)?.[0]
-    for (const link of links) {
-      link.size ??= size
-      link.note ??= parts
-    }
     const notes = text.split('\n').find((line) => /^(?:notes?|requires?|includes?|compatible with|updated from)\b/i.test(line) && line.length > 9)
-    const warning = links.some((link) => link.note === HOST_WARNING) ? HOST_WARNING : undefined
-    return {
-      id: `p${postId}-${index}`, postedAt, buildId, version, flavor: flavor(text),
-      sourcePostUrl: `${CSRIN_FORUM}/viewtopic.php?p=${postId}#p${postId}`,
-      label: number ? `v${number}` : version || (buildId ? `Build ${buildId}` : 'Upload'),
-      notes: [warning, notes?.split(/(?<=[.!?])\s+/)[0].slice(0, 160)].filter(Boolean).join(' ') || undefined,
-      links
-    }
+    return splitLinks(text, links).map(({ links: mirrors, small }) => {
+      const warning = mirrors.some((link) => link.hostWarning) ? HOST_WARNING : undefined
+      const patchReason = patch || (small ? 'File under 10 MB' : undefined)
+      return {
+        id: `p${postId}-${index}${small ? '-small' : ''}`, postedAt, buildId, version, uploader, patchReason,
+        flavor: patch || (patchReason ? 'Small file' : flavor(text)),
+        sourcePostUrl: `${CSRIN_FORUM}/viewtopic.php?p=${postId}#p${postId}`,
+        label: number ? `v${number}` : version || (buildId ? `Build ${buildId}` : 'Unversioned'),
+        notes: [warning, notes?.split(/(?<=[.!?])\s+/)[0].slice(0, 160)].filter(Boolean).join(' ') || undefined,
+        links: mirrors
+      }
+    })
   })
 }
 
@@ -258,7 +349,7 @@ export function parseTopic(html: string, now = Date.now()) {
     if (Number.isSafeInteger(offset) && offset > 0) offsets.add(offset)
   }
   const posts = dom('a[name^=p], div.post[id^=p]').filter((_, item) => /^p\d+$/.test(item.attribs.name || item.attribs.id))
-  const builds: BuildCandidate[] = []
+  const builds: BuildUpload[] = []
   if (topic && info.signedIn && !info.loginRequired) {
     for (const [index, post] of posts.toArray().entries()) {
       const postId = (post.attribs.name || post.attribs.id).slice(1)
@@ -269,8 +360,7 @@ export function parseTopic(html: string, now = Date.now()) {
         const appId = store?.match(/^https?:\/\/store\.steampowered\.com\/app\/(\d+)\b/i)?.[1]
         if (appId) topic.appId = Number(appId)
       }
-      const time = container.find('time').first().attr('datetime') || clean(container.find('.gensmall').first().text()).split(/Posted:\s*/i).pop()!
-      builds.push(...parseBuilds(dom, body, postId, timestamp(time, now)))
+      builds.push(...parseBuilds(dom, body, postId, postDate(container, now), postAuthor(container, now)))
     }
   }
   return { ...info, topic, builds, postCount: posts.length, offsets: [...offsets].sort((left, right) => left - right) }

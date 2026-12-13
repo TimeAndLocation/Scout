@@ -5,6 +5,7 @@ import { createCache, type TtlCache } from '../../services/cache'
 import { emptyResult, type AvailabilityProvider, type ProviderContext, type ProviderResult, type TopicRef } from '../provider'
 import { currentSession, fetchHtml, signedOut } from './client'
 import { CSRIN_FORUM, parseSearch, parseTopic, searchTitle, titleScore, topicUrl } from './parser'
+import { groupBuilds } from './releases'
 
 type TopicPage = ReturnType<typeof parseTopic>
 const topics = createCache<TopicPage>(4 * 60_000, 500)
@@ -101,7 +102,7 @@ async function checkTopic(ref: TopicRef, ctx: ProviderContext, first?: TopicPage
     topic: { ...topic, appId: topic.appId ?? ref.appId },
     status: builds.length ? 'found' : 'not-found',
     message: builds.length ? undefined : 'This topic has no recognized download links.',
-    builds: [...unique.values()].reverse().sort((left, right) => (right.postedAt ?? '').localeCompare(left.postedAt ?? ''))
+    builds: groupBuilds([...unique.values()].reverse())
   })
 }
 

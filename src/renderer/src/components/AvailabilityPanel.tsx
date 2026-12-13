@@ -15,7 +15,7 @@ import {
   RotateCw,
   SearchX
 } from 'lucide-react'
-import type { BuildCandidate, BuildMatchStatus, DownloadLink, ForumTopic, LinkKind } from '@shared/types'
+import type { BuildCandidate, BuildMatchStatus, BuildUpload, ForumTopic, LinkKind, Uploader } from '@shared/types'
 import { api } from '@renderer/lib/api'
 import { formatDate, formatRelative, hostOf } from '@renderer/lib/format'
 import { useAuthActions, type CheckState } from '@renderer/lib/useAvailability'
@@ -64,52 +64,94 @@ function CopyButton({ text }: { text: string }): ReactNode {
   )
 }
 
-/** One click when there is a single link, a mirror picker when there are several. */
-function DownloadMenu({ links, primary }: { links: DownloadLink[]; primary: boolean }): ReactNode {
-  const [open, setOpen] = useState(false)
-  const close = useCallback(() => setOpen(false), [])
-  const ref = useDismiss(open, close)
-  const cls = `btn sm download-btn${primary ? ' primary' : ''}`
+const TRUST: Record<Uploader['trust'], { label: string; tone: string }> = {
+  trusted: { label: 'Trusted uploader', tone: 'success' },
+  established: { label: 'Established', tone: 'info' },
+  unknown: { label: 'Unrated', tone: '' },
+  new: { label: 'New account', tone: 'warning' },
+  flagged: { label: 'Flagged', tone: 'danger' }
+}
 
-  if (!links.length) return <span className="build-muted">No links</span>
+function TrustBadge({ uploader }: { uploader: Uploader }): ReactNode {
+  const { label, tone } = TRUST[uploader.trust]
+  return <span className={`badge ${tone}`} title={uploader.reasons.join('\n')}>{label}</span>
+}
 
-  if (links.length === 1) {
-    return (
-      <button className={cls} onClick={openExternal(links[0].url)} title={links[0].url}>
-        <Download size={14} />
-        Download
-      </button>
-    )
+function UploadInfo({ upload }: { upload: BuildUpload }): ReactNode {
+  const { uploader, postedAt, flavor, patchReason } = upload
+  return (
+    <div className="upload-info">
+      <div className="upload-meta">
+        <strong>{uploader?.name ?? 'Unknown uploader'}</strong>
+        {uploader && <TrustBadge uploader={uploader} />}
+        {postedAt && <time>{formatDate(postedAt)}</time>}
+      </div>
+      <div className="upload-meta">
+        <span>{flavor ?? 'Type unknown'}</span>
+        <span>{upload.links.find((link) => link.size)?.size ?? 'Size unknown'}</span>
+        {patchReason && patchReason !== flavor && <span>{patchReason}</span>}
+      </div>
+      {uploader && <p>{uploader.reasons.join(', ')}</p>}
+    </div>
+  )
+}
+
+function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: boolean }): ReactNode {
+  const [menu, setMenu] = useState<{ above: boolean; height: number }>()
+  const close = useCallback(() => setMenu(undefined), [])
+  const ref = useDismiss(!!menu, close)
+  const uploads = build.uploads ?? [build]
+  const direct = build.uploader?.trust !== 'flagged' && build.links.find((link) => !link.hostWarning)
+  const cls = `btn sm${primary && direct ? ' primary' : ''}`
+
+  function toggle(): void {
+    if (menu || !ref.current) return close()
+    const rect = ref.current.getBoundingClientRect()
+    const below = window.innerHeight - rect.bottom - 18
+    const above = rect.top - 62
+    setMenu({ above: below < 420 && above > below, height: Math.min(420, Math.max(above, below)) })
   }
 
+  if (!build.links.length) return <span className="build-muted">No links</span>
+
   return (
-    <div className="popover-anchor" ref={ref}>
-      <button className={cls} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Download size={14} />
-        Download
+    <div className="popover-anchor download-split" ref={ref}>
+      <button
+        className={`${cls} download-btn`}
+        onClick={direct ? openExternal(direct.url) : toggle}
+        title={direct ? [build.uploader?.name, direct.label, direct.note].filter(Boolean).join(', ') : 'Review warnings before opening a link'}
+      >
+        {direct ? <Download size={14} /> : <AlertTriangle size={14} />}
+        {direct ? 'Download' : 'Review links'}
+      </button>
+      <button className={`${cls} download-options`} aria-expanded={!!menu} onClick={toggle}
+        aria-label={`Uploads and mirrors for ${build.label}`} title="Uploads and mirrors">
+        {uploads.length > 1 && uploads.length}
         <ChevronDown size={13} />
       </button>
-      {open && (
-        <div className="popover menu" role="menu">
-          {links.map((l) => (
-            <div key={l.url} className="menu-item">
-              <button
-                role="menuitem"
-                className="menu-main"
-                title={l.url}
-                onClick={(e) => {
-                  openExternal(l.url)(e)
-                  close()
-                }}
-              >
-                <span className="kind">{KIND_ICON[l.kind]}</span>
-                <span className="menu-label">
-                  {l.label}
-                  <small>{[l.host ?? (l.kind === 'magnet' ? '' : hostOf(l.url)), l.note].filter(Boolean).join(', ')}</small>
-                </span>
-                {l.size && <span className="menu-size num">{l.size}</span>}
-              </button>
-              <CopyButton text={l.url} />
+      {menu && (
+        <div className={`popover menu${menu.above ? ' above' : ''}`} style={{ maxHeight: menu.height }}>
+          {uploads.map((upload, index) => (
+            <div className="upload-group" key={upload.id}>
+              {index === 0 && direct && uploads.length > 1 && <div className="upload-pick">Recommended</div>}
+              <UploadInfo upload={upload} />
+              {upload.links.map((link) => (
+                <div key={link.url} className="menu-item">
+                  <button className="menu-main" title={link.url} onClick={(event) => {
+                    openExternal(link.url)(event)
+                    close()
+                  }}>
+                    <span className="kind">{KIND_ICON[link.kind]}</span>
+                    <span className="menu-label">
+                      {link.label}
+                      {link.kind === 'torrent' && <small>{link.host ?? hostOf(link.url)}</small>}
+                      {link.note && <small className={link.hostWarning ? 'host-warning' : ''}>{link.note}</small>}
+                    </span>
+                    {link.size && <span className="menu-size num">{link.size}</span>}
+                  </button>
+                  <CopyButton text={link.url} />
+                </div>
+              ))}
             </div>
           ))}
         </div>
@@ -124,31 +166,41 @@ function BuildRow({ build, compared, primary }: { build: BuildCandidate; compare
   const matchLabel = build.match?.status === 'branch' ? 'Steam branch' : match.label
   const detail = compared && build.match && build.match.status !== 'unknown' ? build.match.detail : undefined
   const size = build.links.find((l) => l.size)?.size
-  const hasDetails = !!(detail || build.notes || build.sourcePostUrl)
+  const hasDetails = !!(detail || build.notes || build.sourcePostUrl || build.uploader)
 
   return (
     <li className={`build-row${expanded ? ' expanded' : ''}`}>
       <div className={`build-line${hasDetails ? ' clickable' : ''}`} onClick={() => hasDetails && setExpanded((v) => !v)}>
-        <span className="build-expand" aria-hidden>
+        <button className="build-expand" disabled={!hasDetails} aria-expanded={expanded} aria-label={`Details for ${build.label}`}>
           {hasDetails && <ChevronRight size={15} />}
-        </span>
+        </button>
         <span className="build-name" title={build.label}>
           {build.label}
+          {build.version && build.label.startsWith('Build ') && <small className="build-alias">v{build.version}</small>}
+          {!build.version && !build.buildId && build.postedAt && <small>{formatDate(build.postedAt)}</small>}
         </span>
-        <span>{compared && <span className={`badge ${match.tone}`} title={detail}>{matchLabel}</span>}</span>
+        <span className="build-status">{compared && <span className={`badge ${match.tone}`} title={detail}>{matchLabel}</span>}</span>
         <span className="build-muted build-type">{build.flavor}</span>
+        <span className="build-trust">{build.uploader && <TrustBadge uploader={build.uploader} />}</span>
         <span className="build-muted num build-size">{size}</span>
         <span className="build-muted build-date">
           {build.postedAt && <time title={formatDate(build.postedAt)}>{formatRelative(build.postedAt)}</time>}
         </span>
         <span className="build-action" onClick={(e) => e.stopPropagation()}>
-          <DownloadMenu links={build.links} primary={primary} />
+          <DownloadMenu build={build} primary={primary} />
         </span>
       </div>
       {expanded && (
         <div className="build-details">
+          {build.uploader && <UploadInfo upload={build} />}
           {detail && <p>{detail}.</p>}
           {build.notes && <p>{build.notes}</p>}
+          {build.uploader && <p>Forum history does not verify file safety.</p>}
+          {build.uploader?.profileUrl && (
+            <button className="btn ghost sm" onClick={openExternal(build.uploader.profileUrl)}>
+              View profile <ExternalLink size={12} />
+            </button>
+          )}
           {build.sourcePostUrl && (
             <button className="btn ghost sm" onClick={openExternal(build.sourcePostUrl)}>
               View post
@@ -158,6 +210,47 @@ function BuildRow({ build, compared, primary }: { build: BuildCandidate; compare
         </div>
       )}
     </li>
+  )
+}
+
+const VISIBLE_VERSIONS = 4
+
+function BuildTable({ builds, compared }: { builds: BuildCandidate[]; compared: boolean }): ReactNode {
+  const releases = builds.filter((build) => !build.patchReason && (build.version || build.buildId))
+  const unversioned = builds.filter((build) => !build.patchReason && !build.version && !build.buildId)
+  const patches = builds.filter((build) => build.patchReason)
+  const older = releases.slice(VISIBLE_VERSIONS)
+  const rows = (items: BuildCandidate[]) => (
+    <ul className="build-list">
+      {items.map((build) => <BuildRow key={build.id} build={build} compared={compared && !!(build.version || build.buildId)} primary={build === releases[0]} />)}
+    </ul>
+  )
+  function section(items: BuildCandidate[], label: string, expanded = false): ReactNode {
+    if (!items.length) return null
+    return (
+      <details className="build-section" open={expanded}>
+        <summary><ChevronRight size={14} /><span className="when-closed">Show</span><span className="when-open">Hide</span>{items.length} {label}</summary>
+        {rows(items)}
+      </details>
+    )
+  }
+  return (
+    <div className="build-table">
+      <div className="build-line build-header" aria-hidden>
+        <span />
+        <span>Version</span>
+        <span className="build-status">{compared ? 'Status' : ''}</span>
+        <span className="build-type">Type</span>
+        <span className="build-trust">Uploader</span>
+        <span className="build-size">Size</span>
+        <span className="build-date">Updated</span>
+        <span />
+      </div>
+      {rows(releases.slice(0, VISIBLE_VERSIONS))}
+      {section(older, older.length === 1 ? 'older version' : 'older versions')}
+      {section(unversioned, unversioned.length === 1 ? 'unversioned post' : 'unversioned posts', !releases.length)}
+      {section(patches, patches.length === 1 ? 'patch or fix' : 'patches and fixes')}
+    </div>
   )
 }
 
@@ -298,22 +391,7 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
       )}
 
       {result?.status === 'found' && (
-        <div className="build-table">
-          <div className="build-line build-header" aria-hidden>
-            <span />
-            <span>Version</span>
-            <span>{result.buildInfo ? 'Status' : ''}</span>
-            <span className="build-type">Type</span>
-            <span className="build-size">Size</span>
-            <span className="build-date">Posted</span>
-            <span />
-          </div>
-          <ul className="build-list">
-            {result.builds.map((b, i) => (
-              <BuildRow key={b.id} build={b} compared={!!result.buildInfo} primary={i === 0} />
-            ))}
-          </ul>
-        </div>
+        <BuildTable builds={result.builds} compared={!!result.buildInfo} />
       )}
 
       {result && result.otherTopics.length > 0 && onCheckTopic && (

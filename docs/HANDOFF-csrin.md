@@ -15,7 +15,7 @@ The user has a cs.rin.ru account and signs in through the app's own browser wind
 The real provider and the sample provider use the same UI, IPC and Steam matcher.
 
 - **The provider contract.** `src/main/availability/provider.ts` defines `AvailabilityProvider` with three methods: `searchForums`, `checkGame`, `checkTopic`. The result types (`ForumTopic`, `BuildCandidate`, `DownloadLink`) are in `src/shared/types.ts`, with comments on each field.
-- **The provider.** `src/main/availability/csrin/provider.ts` serializes requests, caches parsed results for four minutes per session, and follows topic pagination. `parser.ts` handles the markup without Electron. Search uses the first results page. Automatic matching checks up to four ranked topics for the Steam ID, then falls back to an exact normalized title only if the post has no Steam ID.
+- **The provider.** `src/main/availability/csrin/provider.ts` serializes requests, caches parsed results for four minutes per session, and follows topic pagination. `parser.ts` handles the markup and account ratings without Electron. `releases.ts` groups uploads across all pages before Steam matching. Search uses the first results page. Automatic matching checks up to four ranked topics for the Steam ID, then falls back to an exact normalized title only if the post has no Steam ID.
 - **The orchestration.** `src/main/availability/service.ts` picks the provider, forwards `ctx.report()` progress lines to the UI, handles Cancel through `ctx.signal`, and turns thrown errors into result states. `AppError('LOGIN_REQUIRED', msg)` becomes a "Sign in" prompt in the UI. Any other error becomes "Check failed" with your message.
 - **Version matching.** After your provider returns, the service fetches Steam's build info and runs `annotateBuilds()` from `versionMatch.ts`. You only fill `buildId`, `version` and `postedAt` on each `BuildCandidate` as best the post allows. The matcher handles the rest: an exact Steam build ID beats a version string found in patch-note titles, and that beats comparing the post date with Steam's last update.
 - **The transport.** `src/main/availability/csrin/client.ts`:
@@ -24,6 +24,28 @@ The real provider and the sample provider use the same UI, IPC and Steam matcher
   - `openLoginWindow()`, `getAuthStatus()`, `logout()` handle sign-in.
   - Everything shares the persistent session partition `persist:csrin`, so cookies survive restarts.
 - **Sample data.** `src/main/availability/mock.ts` returns made-up results. It's a good reference for what a full result looks like.
+
+## Grouping and recommendations
+
+`parseTopic` returns individual `BuildUpload` records. `groupBuilds` returns a `BuildCandidate` per release, with the preferred upload's fields at the top level and **all** original uploads in `uploads`, best first. The top-level version and build ID can come from different posts. Steam matching runs once on that combined evidence. Cached page data is not reordered or modified.
+
+- An explicit Steam build ID wins. A version-only post joins that ID if another post pairs the two unambiguously. A numeric version matching an observed build ID also joins it. When one version appears with multiple IDs, keep the IDs separate and leave version-only posts in their own group. A Short Hike's `v1.11.17` appeared with three distinct Steam IDs. Do not guess that similar strings such as `v1.1.1.33339` and `v1.1.33339` are identical.
+- Patches and fixes are grouped separately, even for the same ID. The parser looks for fix, patch, hotfix, crack-only and incremental/update-only wording, including headings between sets of links. Files under 10 MB are also candidates unless marked as multipart or torrent metadata. Tiny `.torrent` sizes go in the link note instead of the game-size field. The live 94.57 KiB example was a torrent descriptor for an advertised 2.31 GB repack, not evidence of a fix. These are heuristics, not file inspection.
+- Without a version or build ID there is no safe join key. Keep those posts individually under **Unversioned** with their dates. Use the last edit timestamp when present outside the post body, otherwise the original date. An edit may change text rather than files.
+- Within each group, prefer accounts other than new or flagged, then uploads with a mirror not marked unsafe by the forum, then higher account reputation, likely full builds (clean files, repack, DRM-free or GB/TB size), then most recent post/edit. A flagged account or an upload with only warned mirrors gets **Review links** rather than a one-click external action.
+
+## Uploader reputation
+
+`scoreUploader(profile, now)` in `parser.ts` is pure. Its `ACCOUNT` constants are Scout's estimates, not forum policy. Evaluate in this order:
+
+1. **Flagged** for an explicit banned or suspended rank. These labels are defensive guesses, not observed on the two live topics.
+2. **New account** for a join date less than 30 days ago, even with a high post count.
+3. **Trusted uploader** for an explicit moderator, administrator or trusted-uploader rank, or at least 1,000 posts and 730 days of membership. Only the Moderator role was confirmed live. The recommended Silksong post had rank `THE Repacker`, 13,003 posts and a March 2015 join date. Its history qualified it, not the custom title.
+4. **Established** for at least 50 posts and 180 days. Otherwise **Unrated**, including missing history. A missing author remains absent.
+
+On the English rinDark topic pages, all 245 Silksong posts had a Profile link, join date and post count. Names are in `.postauthor`, rank text in `.profile td.postdetails`, and Joined/Posts in `.profile span.postdetails`. The Profile image's parent link supplies the numeric user ID. Reconstruct the canonical URL from that ID only. No profile fetches are needed. The message may itself link to other profiles, so ignore those links for attribution.
+
+The inspected posts had text ranks, not reliable rank images. Green names coincided with Moderator, gold with Donor, and purple also appeared, but colour does not prove group membership. Neither colours, custom titles, donations nor starting the topic earn points. Reply quotes did not reliably link back to individual posts. The forum's own repeated host warnings contain words like “fake” and “malware”. Do not use those words, unlinked complaints or host warnings to accuse an account. Reputation is not a file-safety check or proof that the poster created the file.
 
 ## How the UI shows your results
 
@@ -35,13 +57,14 @@ The user went through a few rounds of UI changes, and the main request was that 
 | Status badge | `match`, filled in by the service | Nothing to do. Hovering the badge shows `match.detail`. |
 | Type | `flavor` | `Clean Steam files`, `Repack`, `Goldberg emu`. A few words. |
 | Size | the first link in `links` that has `size` | `47.2 GB` |
-| Posted | `postedAt` | ISO string. The UI shows "3 days ago" or a date. |
-| Download button | `links` | With one link, the button opens it directly. With several, it opens a mirror list showing each link's `label`, `host`, `note` and `size`, plus a copy button. Give every link a distinct `label` such as the host name, `Torrent` or `Magnet`. Don't label them all "Download". |
-| Expanded row (click the line) | `match.detail`, `notes`, `sourcePostUrl` | `notes` is one or two sentences from the post. `sourcePostUrl` becomes a "View post" button. |
+| Uploader | `uploader.trust` | Short badge. Reasons, rank and history appear in the expanded row and picker. |
+| Updated | `postedAt` | ISO string. The UI shows "3 days ago" or a date. |
+| Download button | `links`, `uploads` | The main action opens the preferred upload's first unmarked mirror. The chevron shows the upload count when there are multiple uploads and opens a scrollable list of all uploads, mirrors, warnings and copy buttons. |
+| Expanded row (click the line) | `uploader`, `match.detail`, `notes`, `sourcePostUrl` | Details for the preferred upload, with profile and post links. |
 
 Other parts of the panel:
 
-- **Order.** The service sorts builds by match status (Latest first, Older builds last). Within each status it keeps your order, so return the newest builds first. The first row's Download button is highlighted as the recommended pick.
+- **Order.** The service sorts builds by match status, newest preferred posts first within a status. `VISIBLE_VERSIONS` in `AvailabilityPanel.tsx` defaults to four. Older versions, unversioned posts and patches have separate disclosures. Unversioned posts open by default only if there are no versioned releases.
 - **"Open topic"** in the panel header uses `topic.url`.
 - **"Wrong topic? Try another"** lists `otherTopics` by `title` and `forumName`. Clicking one runs `checkTopic` on it.
 - **Forum search** (`src/renderer/src/pages/ForumsPage.tsx`) lists each topic's `title`, `forumName`, `replies` and `lastPostAt`. The detail pane also shows `author` and `views`. All of these are optional, so leave out what the forum doesn't show.
@@ -56,6 +79,7 @@ Other parts of the panel:
 - On the English rinDark theme, `a.titles` identifies a topic. `p.gensmall` contains `start=` links, with 15 posts per full page observed. Posts have `a[name=p...]` inside `table.tablebg`; the first `.postbody` is the message and a second can be a signature. Spoilers use `.quotecontent` too, so only quoted replies following `.quotetitle` are discarded. Guest pages replace links with `.link_removed` and `[[Please login to see this link.]]`.
 - A Short Hike (`t=95852`, app `1055540`): six pages, 26 candidates including build `20289045` (Latest) and `12903118` (Older). Two mirror landing pages responded to HEAD with HTTP 200. No files were downloaded.
 - Hollow Knight: Silksong (`t=95132`, app `1030300`): the built app returned 83 candidates across 17 pages, including `v1.1.33339` with Steam build `27278562` (Latest). A manual topic recheck inferred the same app ID and reused the cache. Cancelling a separate Hollow Knight check during pagination returned `CANCELLED` through IPC.
+- After grouping, the built Electron app showed four initial rows for each game in both themes. Silksong's 83 source posts yielded 84 upload records (one split), 176 links, **20 version rows**, 14 unversioned posts and six patch/fix groups. `v1.1.33339` contained nine uploads and 18 links. The September 29, 2025 post was edited December 11, 2026. Steam's public update timestamp for `27278562` was December 11, 2026 at 15:00:09 UTC, not March. A Short Hike's 26 uploads yielded **12 version rows**, five unversioned posts and three patch/fix groups. Its latest build had five uploads and 12 links. The grouping check did not open external links or download files.
 - An isolated guest profile returned `login-required` for automatic and manual checks. The live profile migrated only `useMockAvailability`; a separate profile retained a subsequent opt-in to sample mode.
 
 ## What I did not verify
@@ -63,7 +87,7 @@ Other parts of the panel:
 - Exact security cookie lifetime, mid-check expiry, and signed-in search flood thresholds. A guest search reported a wait of a few minutes. Do not deliberately trigger rate limits.
 - An end-to-end guest prompt followed by the user's sign-in and automatic rerun. Guest and member paths were checked separately to preserve the user's active session.
 - Other languages, themes and custom date formats. Dates without a zone are interpreted in the desktop's local timezone. The forum account may use a different zone.
-- File contents, safety, completeness, or ongoing availability. Link recognition is heuristic. An upload can be a patch or an extra, and obscure hosts, encoded links or multiple releases in a single paragraph can be missed. The counts above are post-derived candidates, not unique Steam versions.
+- File contents, safety, completeness, or ongoing availability. Link recognition is heuristic. An upload can be a patch or an extra, and obscure hosts, encoded links or multiple releases in a single paragraph can be missed. The grouped counts reflect the identifiers in the posts, not independently verified Steam versions.
 
 ## Original implementation brief
 
@@ -85,7 +109,7 @@ Other parts of the panel:
 - Call `ctx.report('Short stage text', 'optional detail')` before each slow step. The UI shows it as the progress line.
 - Pass `ctx.signal` to every `fetchHtml` call so Cancel works.
 - Be gentle with the forum. Make requests one at a time, cache topic pages for a few minutes (`createCache` in `src/main/services/cache.ts`), and don't fetch more than a topic needs.
-- Run `node --experimental-strip-types --test tests/csrin.test.mjs` on Node 22.6+ to test the pure parsers without Electron. `tests/fixtures/csrin/` contains minimized markup with example names and replacement links. Never store raw signed-in HTML, session IDs or personal data.
+- Run `npm test` to test the pure parsers, uploader scoring, grouping and Steam matching without Electron. `tests/fixtures/csrin/` contains minimized markup with example names and replacement links. Never store raw signed-in HTML, session IDs or personal data.
 - The UI opens links with `api.openExternal`, which only allows `http`, `https`, `magnet` and `steam` URLs (`isSafeExternal` in `src/main/ipc.ts`). Widen it if file hosts need another scheme.
 - Don't change the shapes in `src/shared/types.ts` without updating the UI that renders them (`AvailabilityPanel.tsx`, `ForumsPage.tsx`). Adding optional fields is fine.
 
