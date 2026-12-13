@@ -1,3 +1,4 @@
+import { supportedHost } from './hosts.ts'
 import type { DownloadLink } from './types'
 
 // Pure helpers shared by the renderer (to label menu actions) and the main
@@ -20,9 +21,10 @@ export function isAttachment(url: URL): boolean {
 }
 
 /**
- * What Scout does with a link. File-host links are landing pages, so they go to
- * the browser. The downloader still checks the response, because a "direct"
- * link can turn out to be a web page too.
+ * What Scout does with a link. Supported file hosts (see `shared/hosts.ts`) are
+ * resolved to the real file first. Other file-host links are landing pages, so
+ * they go to the browser. The downloader still checks the response, because a
+ * "direct" link can turn out to be a web page too.
  */
 export function linkAction(link: DownloadLink): LinkAction {
   const url = parse(link.url)
@@ -30,7 +32,9 @@ export function linkAction(link: DownloadLink): LinkAction {
   if (url.protocol === 'magnet:' || link.kind === 'magnet' || link.kind === 'torrent' || /\.torrent$/i.test(url.pathname)) {
     return 'torrent'
   }
-  if (!/^https?:$/.test(url.protocol) || link.kind === 'filehost') return 'browser'
+  if (!/^https?:$/.test(url.protocol)) return 'browser'
+  if (supportedHost(url)) return 'download'
+  if (link.kind === 'filehost') return 'browser'
   if (link.kind === 'direct' || isAttachment(url) || ARCHIVE_PATH.test(url.pathname)) return 'download'
   return 'browser'
 }
@@ -67,7 +71,7 @@ export function partInfo(link: DownloadLink): PartInfo | undefined {
  */
 export function mirrorParts(links: DownloadLink[], selected: number): DownloadLink[] {
   const link = links[selected]
-  if (!link || linkAction(link) !== 'download') throw new Error('Choose a direct file.')
+  if (!link || linkAction(link) !== 'download') throw new Error('Choose a direct file or a supported file host.')
   const part = partInfo(link)
   if (!part) return [link]
   const parts = links

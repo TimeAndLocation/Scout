@@ -283,6 +283,32 @@ export interface DownloadResume {
   total?: number
 }
 
+/** A file URL a host link resolved to. Kept so Resume can reuse it until it stops working. */
+export interface ResolvedTarget {
+  url: string
+  /** Fetch with the hosts browser session (cookies and user agent of the page Scout loaded). */
+  hostsSession?: boolean
+  /** Short description, e.g. "pixeldrain mirror" or "multiup, gofile mirror". */
+  via: string
+  at: number
+}
+
+/** One file of a download: a direct URL, or a supported file-host link that Scout resolves first. */
+export interface DownloadSource {
+  /** The link to download or resolve. */
+  url: string
+  /** Other links for the same file, tried in order when `url` cannot be resolved (multiup mirrors, filecrypt rows). */
+  alternatives?: string[]
+  /** When `url` holds several files (a gofile folder, a pixeldrain list), the one this part is. */
+  pick?: string
+  /** File name, exact size and published checksums, when the host gave them. */
+  name?: string
+  size?: number
+  sha256?: string
+  md5?: string
+  resolved?: ResolvedTarget
+}
+
 export interface DownloadEntry {
   id: string
   game: string
@@ -291,8 +317,12 @@ export interface DownloadEntry {
   flavor?: string
   /** URL of the link the user picked, so the build table can show it is in Downloads. */
   sourceUrl: string
-  /** Every part's URL, in order. */
-  urls: string[]
+  /** Every part, in order. A multiup project or a filecrypt container grows into several parts once resolved. */
+  sources: DownloadSource[]
+  /** Short stage while Scout resolves a file host, e.g. "Resolving multiup mirrors". */
+  stage?: string
+  /** What was checked after download, e.g. "SHA-256 matches pixeldrain". */
+  verified?: string
   /** Password named in the post, tried before cs.rin.ru. */
   postPassword?: string
   /** The password that opened an encrypted archive. */

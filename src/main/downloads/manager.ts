@@ -4,23 +4,29 @@ import { mkdir, rm, rmdir, stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { archiveFiles, archivePassword, isCleanSteamFiles, mirrorParts, passwordsToTry, volumesToOpen } from '@shared/downloads'
 import { IPC } from '@shared/ipc'
-import type { DownloadEntry, DownloadLink, DownloadRequest, LinkKind } from '@shared/types'
+import type { DownloadEntry, DownloadLink, DownloadRequest, DownloadSource, LinkKind } from '@shared/types'
 import { getSettings, updateSettings } from '../services/settings'
 import { downloadBlockedMessage, looksBlocked } from './antivirus'
 import { extract, NeedsSevenZip } from './archive'
 import { applyEmulator, restoreEmulator } from './emulator'
+import { needsResolving, ResolveError, resolveSource, type LinkedFile, type ResolvedFile, type SourceOutcome } from './hosts'
 import { MAX_RETRIES, retryDelay } from './resume'
 import { checkedFolder, inside, safeName, webUrl } from './safety'
-import { RetryableError, transfer } from './transfer'
+import { HttpError, RetryableError, transfer } from './transfer'
+import { verifyFile } from './verify'
 
-// Owns the Downloads list: runs transfers with resume and retries, extraction,
-// archive clean-up and the optional emulator step. Persists the list and
-// pushes changes to every window.
+// Owns the Downloads list: resolves file-host links, runs transfers with
+// resume and retries, checks published checksums, extraction, archive
+// clean-up and the optional emulator step. Persists the list and pushes
+// changes to every window.
 
 const MAX_ENTRIES = 300
 /** Statuses with a job running in this process. */
 const RUNNING = new Set<DownloadEntry['status']>(['queued', 'downloading', 'extracting', 'patching'])
 const KINDS = new Set<LinkKind>(['filehost', 'torrent', 'magnet', 'direct', 'other'])
+const MAX_PARTS = 500
+/** Statuses a resolved URL answers with once it has expired. */
+const EXPIRED = new Set([401, 403, 404, 410])
 
 let entries: DownloadEntry[] = []
 const jobs = new Map<string, AbortController>()
@@ -37,7 +43,11 @@ export function loadDownloads(): void {
     entries = []
   }
   for (const entry of entries) {
-    entry.urls ??= [entry.sourceUrl]
+    // Lists saved before file-host support kept plain URLs.
+    const legacy = entry as DownloadEntry & { urls?: string[] }
+    entry.sources ??= (legacy.urls ?? [entry.sourceUrl]).map((url) => ({ url }))
+    delete legacy.urls
+    entry.stage = undefined
     if (!RUNNING.has(entry.status)) continue
     // Scout closed mid-way. The partial file stays, so it can continue later.
     Object.assign(entry, { status: 'paused', speed: 0, retry: undefined, notice: 'Scout closed before this finished. Resume to continue.' })
@@ -135,7 +145,7 @@ export async function startDownload(request: DownloadRequest): Promise<DownloadE
     appId,
     flavor: text(request.flavor, 80),
     sourceUrl: links[request.selected].url,
-    urls: parts.map((part) => part.url),
+    sources: parts.map((part) => ({ url: part.url })),
     postPassword: archivePassword(...parts.map((part) => part.note), text(request.notes, 4000)),
     createdAt: Date.now(),
     status: 'downloading',
@@ -169,22 +179,103 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   })
 }
 
-/** Downloads part `index`, resuming its partial file and retrying network errors with backoff. */
-async function downloadPart(entry: DownloadEntry, index: number, signal: AbortSignal): Promise<'file' | 'page'> {
-  const url = entry.urls[index]
+/** Opens a link in the browser. SCOUT_NO_BROWSER=1 (automated checks) only logs it. */
+async function openInBrowser(url: string): Promise<void> {
+  if (process.env['SCOUT_NO_BROWSER']) return console.log(`[downloads] would open in browser: ${url}`)
+  await shell.openExternal(url)
+}
+
+/** Gives up on part `index` and opens its link in the browser, keeping any finished parts. */
+async function browserFallback(entry: DownloadEntry, index: number, reason: string): Promise<'page'> {
+  const partial = await partialPath(entry)
+  if (partial) await rm(partial, { force: true }).catch(() => undefined)
+  if (entry.partsFolder && !entry.files.length) {
+    await rmdir(inside(entry.root, entry.partsFolder)).catch(() => undefined)
+    entry.partsFolder = undefined
+  }
+  await openInBrowser(entry.sources[index].url)
+  const prefix = entry.parts > 1 ? `Part ${index + 1}: ` : ''
+  const kept = entry.parts > 1 && entry.files.length ? ' Parts already downloaded are kept.' : ''
+  update(entry, {
+    status: 'browser', stage: undefined, speed: 0, resume: undefined, retry: undefined, finishedAt: Date.now(),
+    notice: `${prefix}${reason.replace(/\.?$/, '.')} Scout opened the link in your browser.${kept}`
+  }, true)
+  return 'page'
+}
+
+function resolvedTarget(file: ResolvedFile): DownloadSource['resolved'] {
+  return { url: webUrl(file.url).href, hostsSession: file.hostsSession, via: file.via, at: Date.now() }
+}
+
+/** Replaces part `index` with the files a folder, list, project or container holds. */
+async function expand(entry: DownloadEntry, index: number, outcome: Extract<SourceOutcome, { kind: 'many' }>): Promise<void> {
+  if (entry.sources.length - 1 + outcome.files.length > MAX_PARTS) throw new Error(`This link holds more than ${MAX_PARTS} files.`)
+  const parts = outcome.files.map((file: ResolvedFile | LinkedFile): DownloadSource => file.kind === 'link'
+    ? { url: webUrl(file.url).href, alternatives: file.alternatives?.map((link) => webUrl(link).href), name: file.fileName }
+    : { url: outcome.link, pick: file.fileName, name: file.fileName, size: file.size, sha256: file.sha256, md5: file.md5, resolved: resolvedTarget(file) })
+  const sources = [...entry.sources]
+  sources.splice(index, 1, ...parts)
+  let partsFolder = entry.partsFolder
+  if (sources.length > 1 && !partsFolder && !entry.files.length) {
+    partsFolder = uniqueFolder(entry.root, safeName(`${entry.game} ${entry.version} parts`))
+    await mkdir(inside(entry.root, partsFolder))
+  }
+  update(entry, { sources, parts: sources.length, partsFolder, stage: undefined }, true)
+}
+
+/** Resolves part `index` to a file URL, or expands it into several parts. */
+async function resolvePart(entry: DownloadEntry, index: number, signal: AbortSignal): Promise<'file' | 'expanded'> {
+  const source = entry.sources[index]
+  const passwords = passwordsToTry(entry.postPassword)
+  const outcome = await resolveSource({ url: source.url, alternatives: source.alternatives, pick: source.pick }, {
+    signal, passwords, report: (stage) => update(entry, { stage, speed: 0 })
+  })
+  // A password that opened the host link is often the archive's too.
+  if (outcome.password && !passwords.includes(outcome.password) && !entry.postPassword) entry.postPassword = outcome.password
+  if (outcome.kind === 'many') {
+    await expand(entry, index, outcome)
+    return 'expanded'
+  }
+  const { file } = outcome
+  Object.assign(source, {
+    name: file.fileName ?? source.name, size: file.size, sha256: file.sha256, md5: file.md5, resolved: resolvedTarget(file)
+  })
+  update(entry, { stage: undefined }, true)
+  return 'file'
+}
+
+/** "pixeldrain" from "multiup, pixeldrain mirror". */
+const publisher = (via: string): string => via.split(', ').pop()!.split(' ')[0]
+
+/**
+ * Downloads part `index`: resolves a file-host link first, resumes its partial
+ * file, retries network errors with backoff, resolves again when a stored
+ * file URL has expired, and checks published sizes and checksums.
+ */
+async function downloadPart(entry: DownloadEntry, index: number, signal: AbortSignal): Promise<'file' | 'page' | 'expanded'> {
   let sample = { at: Date.now(), bytes: entry.received }
+  let fresh = false
+  let renewed = false
   for (let attempt = 0; ; attempt++) {
+    const source = entry.sources[index]
     try {
+      if (needsResolving(source.url) && !source.resolved) {
+        if ((await resolvePart(entry, index, signal)) === 'expanded') return 'expanded'
+        fresh = true
+      }
+      const resolved = source.resolved
       const resume = entry.resume?.part === index ? entry.resume : undefined
-      const result = await transfer(url, {
+      const result = await transfer(resolved?.url ?? source.url, {
         folder: partDir(entry),
         signal,
         keepPartial: true,
         resume,
+        hostsSession: resolved?.hostsSession,
+        name: resolved ? source.name : undefined,
         started: (state, offset) => {
           // A retry that got through clears the network error. A restart reason, set just before, stays.
           update(entry, {
-            resume: { ...state, part: index }, retry: undefined, notice: entry.retry ? undefined : entry.notice,
+            resume: { ...state, part: index }, retry: undefined, notice: entry.retry ? undefined : entry.notice, stage: undefined,
             partTotal: state.total, partReceived: offset, received: (entry.doneBytes ?? 0) + offset
           }, true)
         },
@@ -205,7 +296,15 @@ async function downloadPart(entry: DownloadEntry, index: number, signal: AbortSi
         }
       })
       if (result.kind === 'page') {
-        await shell.openExternal(result.url)
+        if (resolved && !fresh && !renewed) {
+          // The stored file URL now shows a page, so it probably expired. Resolve again once.
+          Object.assign(source, { resolved: undefined })
+          renewed = true
+          attempt--
+          continue
+        }
+        if (resolved) return await browserFallback(entry, index, `${resolved.via} sent a web page instead of the file`)
+        await openInBrowser(result.url)
         update(entry, {
           status: 'browser', speed: 0, resume: undefined, finishedAt: Date.now(),
           notice: entry.parts > 1
@@ -214,14 +313,37 @@ async function downloadPart(entry: DownloadEntry, index: number, signal: AbortSi
         }, true)
         return 'page'
       }
+      let verified = entry.verified
+      if (resolved && (source.size !== undefined || source.sha256 || source.md5)) {
+        update(entry, { stage: 'Checking the file', speed: 0 })
+        const check = await verifyFile(result.path, source, signal)
+        if (check.mismatch) {
+          await rm(result.path, { force: true }).catch(() => undefined)
+          update(entry, { resume: undefined, stage: undefined }, true)
+          throw new Error(`The downloaded file does not match what ${publisher(resolved.via)} publishes (${check.mismatch}). Scout deleted it.`)
+        }
+        const list = check.checked.join(' and ')
+        if (list) verified = `${list[0].toUpperCase()}${list.slice(1)} ${check.checked.length > 1 ? 'match' : 'matches'} what ${publisher(resolved.via)} publishes`
+      }
       const doneBytes = (entry.doneBytes ?? 0) + (result.size || (await stat(result.path)).size)
       const file = entry.partsFolder ? `${entry.partsFolder}/${result.name}` : result.name
-      update(entry, { files: [...entry.files, file], resume: undefined, doneBytes, received: doneBytes, retry: undefined }, true)
+      update(entry, { files: [...entry.files, file], resume: undefined, doneBytes, received: doneBytes, retry: undefined, stage: undefined, verified }, true)
       return 'file'
     } catch (error) {
-      if (signal.aborted || !(error instanceof RetryableError) || attempt >= MAX_RETRIES) throw error
+      if (signal.aborted) throw error
+      const stale = (error instanceof HttpError && EXPIRED.has(error.status)) || (error instanceof RetryableError && /NAME_NOT_RESOLVED/.test(error.message))
+      if (stale && source.resolved && !fresh && !renewed) {
+        // A stored file URL from an earlier run expired or its server is gone. Resolve again once and continue the partial file.
+        Object.assign(source, { resolved: undefined })
+        renewed = true
+        attempt--
+        continue
+      }
+      if (error instanceof ResolveError && !error.retryable) return await browserFallback(entry, index, error.message)
+      const retryable = error instanceof RetryableError || (error instanceof ResolveError && error.retryable)
+      if (!retryable || attempt >= MAX_RETRIES) throw error
       const wait = retryDelay(attempt + 1)
-      update(entry, { speed: 0, retry: { attempt: attempt + 1, of: MAX_RETRIES, at: Date.now() + wait }, notice: (error as Error).message }, true)
+      update(entry, { speed: 0, stage: undefined, retry: { attempt: attempt + 1, of: MAX_RETRIES, at: Date.now() + wait }, notice: (error as Error).message }, true)
       await sleep(wait, signal)
       sample = { at: Date.now(), bytes: entry.received }
     }
@@ -243,11 +365,14 @@ async function run(entry: DownloadEntry): Promise<void> {
   jobs.set(entry.id, controller)
   let extractTo: string | undefined
   try {
-    for (let index = entry.files.length; index < entry.urls.length; index++) {
+    for (let index = entry.files.length; index < entry.sources.length; index++) {
       update(entry, { status: 'downloading', part: index + 1, partReceived: entry.resume?.part === index ? entry.partReceived : 0, partTotal: undefined })
-      if ((await downloadPart(entry, index, signal)) === 'page') return
+      const outcome = await downloadPart(entry, index, signal)
+      if (outcome === 'page') return
+      // The link held several files. Download the first of them next.
+      if (outcome === 'expanded') index--
     }
-    update(entry, { notice: undefined, retry: undefined })
+    update(entry, { notice: undefined, retry: undefined, stage: undefined })
 
     const volumes = volumesToOpen(entry.files)
     if (volumes.length && !entry.folder) {
@@ -299,16 +424,16 @@ async function run(entry: DownloadEntry): Promise<void> {
     if (signal.aborted) {
       const reason = signal.reason === 'pause' ? 'pause' : 'cancel'
       if (reason === 'pause') {
-        update(entry, { status: 'paused', speed: 0, retry: undefined, notice: undefined }, true)
+        update(entry, { status: 'paused', speed: 0, retry: undefined, notice: undefined, stage: undefined }, true)
       } else {
         await discard(entry, extractTo)
-        update(entry, { status: 'cancelled', speed: 0, retry: undefined, finishedAt: Date.now() }, true)
+        update(entry, { status: 'cancelled', speed: 0, retry: undefined, stage: undefined, finishedAt: Date.now() }, true)
       }
     } else {
       const name = entry.resume?.name ?? entry.files.at(-1) ?? 'the file'
       const message = looksBlocked(error) ? downloadBlockedMessage(name) : (error as Error).message
       // The partial file stays, so Resume can continue a failed download too.
-      update(entry, { status: 'failed', speed: 0, retry: undefined, error: message, finishedAt: Date.now() }, true)
+      update(entry, { status: 'failed', speed: 0, retry: undefined, stage: undefined, error: message, finishedAt: Date.now() }, true)
     }
   } finally {
     jobs.delete(entry.id)

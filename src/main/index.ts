@@ -2,7 +2,11 @@ import { app, BrowserWindow, nativeTheme, shell } from 'electron'
 import { join } from 'node:path'
 import { registerIpc } from './ipc'
 import { loadDownloads } from './downloads/manager'
+import { configureEncryptedDns, disableQuic } from './services/dns'
 import { getSettings, loadSettings, onSettingsChange } from './services/settings'
+
+// QUIC would send host names in the clear. See services/dns.ts.
+disableQuic()
 
 // Title bar overlay colours must match --bg in src/renderer/src/styles/tokens.css.
 const CHROME = {
@@ -76,6 +80,7 @@ function createWindow(): void {
 
 app.whenReady().then(() => {
   app.setAppUserModelId('dev.local.scout')
+  void configureEncryptedDns()
   loadSettings()
   loadDownloads()
   registerIpc()

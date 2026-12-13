@@ -11,7 +11,7 @@ test('link actions follow the link type and never trust a file host to be a file
   assert.equal(linkAction(link('https://cs.rin.ru/forum/download/file.php?id=42', { kind: 'torrent' })), 'torrent')
   assert.equal(linkAction(link('https://cs.rin.ru/forum/download/file.php?id=42', { kind: 'direct' })), 'download')
   assert.equal(linkAction(link('https://example.invalid/files/game.7z.001')), 'download')
-  assert.equal(linkAction(link('https://pixeldrain.com/u/abc', { kind: 'filehost' })), 'browser')
+  assert.equal(linkAction(link('https://1fichier.com/?abcdef', { kind: 'filehost' })), 'browser')
   assert.equal(linkAction(link('https://example.invalid/game.rar', { kind: 'filehost' })), 'browser')
   assert.equal(linkAction(link('ftp://example.invalid/game.rar', { kind: 'direct' })), 'browser')
   assert.equal(linkAction(link('not a url')), 'browser')
@@ -33,7 +33,7 @@ test('multi-part mirrors download every part in order and refuse gaps', () => {
 
   const warned = [link('https://example.invalid/G.part1.rar', { kind: 'direct' }), link('https://example.invalid/G.part2.rar', { kind: 'direct', hostWarning: true })]
   assert.throws(() => mirrorParts(warned, 0), /warns about/)
-  assert.throws(() => mirrorParts([link('https://pixeldrain.com/u/x', { kind: 'filehost' })], 0), /direct file/)
+  assert.throws(() => mirrorParts([link('https://1fichier.com/?abcdef', { kind: 'filehost' })], 0), /direct file/)
   assert.deepEqual(mirrorParts([link('https://example.invalid/one.zip')], 0).length, 1)
 })
 

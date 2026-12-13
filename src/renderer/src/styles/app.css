@@ -2399,6 +2399,21 @@ input[type='search']::-webkit-search-cancel-button {
   margin: 0 12px 8px 42px;
 }
 
+.dl-sub {
+  margin: -6px 12px 8px 42px;
+  font-size: var(--text-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dl-sub.note {
+  color: var(--text-2);
+  white-space: normal;
+  max-width: 90ch;
+}
+
 .dl-details {
   padding: 2px 18px 16px 42px;
   font-size: var(--text-sm);

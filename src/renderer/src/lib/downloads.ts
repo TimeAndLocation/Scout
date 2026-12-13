@@ -42,7 +42,7 @@ export function isUnfinished(entry: DownloadEntry): boolean {
 
 /** Paused, or failed with parts still to fetch. */
 export function canResume(entry: DownloadEntry): boolean {
-  return entry.status === 'paused' || (entry.status === 'failed' && entry.files.length < (entry.urls?.length ?? entry.parts))
+  return entry.status === 'paused' || (entry.status === 'failed' && entry.files.length < (entry.sources?.length ?? entry.parts))
 }
 
 export function useTorrentClients(): TorrentClient[] {

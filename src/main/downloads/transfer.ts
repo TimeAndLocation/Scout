@@ -7,6 +7,9 @@ import { pipeline } from 'node:stream/promises'
 import { BROWSER_UA } from '../services/http'
 import { csrinSession, fetchHtml, isSecurityCheck } from '../availability/csrin/client'
 import { CSRIN_FORUM } from '../availability/csrin/parser'
+import { isPixeldrainMirror } from '@shared/hosts'
+import { encryptedDns } from '../services/dns'
+import { hostsSession } from './hosts/browser'
 import { rangeHeaders, resumeDecision, retryableStatus, type ResumeState } from './resume'
 import { fileName, htmlResponse, inside, safeName, webUrl } from './safety'
 
@@ -16,6 +19,16 @@ const GITHUB_ORIGINS = ['https://github.com', 'https://release-assets.githubuser
 
 /** A failure worth retrying later from where it stopped: lost connection, stall, server error. */
 export class RetryableError extends Error {}
+
+/** The server refused the file with this status. A resolved host URL that expired answers 401, 403, 404 or 410. */
+export class HttpError extends Error {
+  status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
 
 export interface TransferOptions {
   /** Absolute folder to save into. The file name is sanitized and kept inside it. */
@@ -27,6 +40,8 @@ export interface TransferOptions {
   name?: string
   /** Only follow redirects to GitHub's release hosts, without cookies. */
   github?: boolean
+  /** Use the hosts browser session, with the cookies and user agent of the page a resolver loaded. */
+  hostsSession?: boolean
   /** Continue `<resume.name>.download` with a Range request when it exists. */
   resume?: ResumeState
   /** Keep the `.download` file when the transfer fails, so it can be resumed. */
@@ -79,13 +94,15 @@ interface Hop {
 function open(hop: Hop, options: TransferOptions, headers: Record<string, string>): Promise<{ request: Electron.ClientRequest; result: Electron.IncomingMessage | string }> {
   const { url } = hop
   const csrin = url.origin === 'https://cs.rin.ru'
+  const hosts = !csrin && !options.github && options.hostsSession
   const request = net.request({
     url: url.href,
     redirect: 'manual',
     credentials: options.github ? 'omit' : 'include',
-    session: csrin ? csrinSession() : session.defaultSession
+    session: csrin ? csrinSession() : hosts ? hostsSession() : session.defaultSession
   })
-  request.setHeader('User-Agent', BROWSER_UA)
+  // The hosts session keeps its own user agent, which matches the page that set its cookies.
+  if (!hosts) request.setHeader('User-Agent', BROWSER_UA)
   request.setHeader('Accept', '*/*')
   for (const [name, value] of Object.entries(headers)) request.setHeader(name, value)
   return new Promise((resolve, reject) => {
@@ -138,6 +155,10 @@ export async function transfer(raw: string, options: TransferOptions): Promise<T
   for (;;) {
     signal.throwIfAborted()
     if (options.github && !GITHUB_ORIGINS.includes(hop.url.origin)) throw new Error('GitHub redirected to an unexpected host.')
+    // One request that names the mirror in the clear gets its address blocked on the user's network. See services/dns.ts.
+    if (isPixeldrainMirror(hop.url.hostname) && !(await encryptedDns())) {
+      throw new Error('Scout only contacts the pixeldrain mirror over DNS over HTTPS, and that is not working right now.')
+    }
     const headers = resume ? rangeHeaders(offset, resume) : {}
     if (offset > 0 && !headers.Range) {
       options.restarted?.('The server gave no way to check the file had not changed.')
@@ -170,6 +191,11 @@ export async function transfer(raw: string, options: TransferOptions): Promise<T
       const validators = { etag: header(result, 'etag'), lastModified: header(result, 'last-modified') }
       let append = false
       let size: number | undefined
+      if (offset > 0 && resume && status >= 400 && status !== 416) {
+        // An error answer says nothing about the partial file. Keep it, so a retry or a fresh link can continue it.
+        if (retryableStatus(status)) throw new RetryableError(`The server answered HTTP ${status}.`)
+        throw new HttpError(status, status === 404 ? 'The file is gone (HTTP 404).' : `Download failed (HTTP ${status}).`)
+      }
       if (offset > 0 && resume) {
         const decision = resumeDecision(offset, resume, { status, contentRange: header(result, 'content-range'), ...validators })
         if (decision.action === 'complete') {
@@ -189,7 +215,7 @@ export async function transfer(raw: string, options: TransferOptions): Promise<T
       }
       if (!append && (status < 200 || status >= 300)) {
         if (retryableStatus(status)) throw new RetryableError(`The server answered HTTP ${status}.`)
-        throw new Error(status === 404 ? 'The file is gone (HTTP 404).' : `Download failed (HTTP ${status}).`)
+        throw new HttpError(status, status === 404 ? 'The file is gone (HTTP 404).' : `Download failed (HTTP ${status}).`)
       }
       if (!append) {
         const length = Number(header(result, 'content-length'))

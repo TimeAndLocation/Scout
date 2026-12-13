@@ -221,6 +221,12 @@ function LinkRow({ build, upload, index, onDone }: { build: BuildCandidate; uplo
   )
 }
 
+/** The main button's link: the first unwarned mirror Scout can act on, else the first unwarned one. */
+function mainLink(links: DownloadLink[]): number {
+  const usable = links.findIndex((link) => !link.hostWarning && linkAction(link) !== 'browser')
+  return usable >= 0 ? usable : links.findIndex((link) => !link.hostWarning)
+}
+
 function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: boolean }): ReactNode {
   const navigate = useNavigate()
   const [menu, setMenu] = useState<{ above: boolean; height: number }>()
@@ -231,7 +237,7 @@ function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: bool
   const { run, label, inDownloads } = useLinkActions(build)
   const uploads = build.uploads ?? [build]
   const preferred = uploads[0]
-  const index = build.uploader?.trust !== 'flagged' ? preferred.links.findIndex((link) => !link.hostWarning) : -1
+  const index = build.uploader?.trust !== 'flagged' ? mainLink(preferred.links) : -1
   const direct = index >= 0 ? preferred.links[index] : undefined
   const action = direct && linkAction(direct)
   const existing = direct && action === 'download' ? inDownloads(direct) : undefined

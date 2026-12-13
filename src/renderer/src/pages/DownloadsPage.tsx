@@ -31,6 +31,7 @@ function EmulatorBadge({ entry }: { entry: DownloadEntry }): ReactNode {
 }
 
 function sizeText(entry: DownloadEntry): string {
+  if (entry.stage && entry.status === 'downloading' && !entry.partReceived) return entry.parts > 1 ? `Part ${entry.part} of ${entry.parts}` : ''
   if (entry.status === 'downloading' || entry.status === 'paused') {
     const done = formatBytes(entry.received)
     if (entry.parts > 1) {
@@ -70,6 +71,7 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
   const resumable = canResume(entry)
   useTick(!!entry.retry)
   const canPatch = entry.status === 'finished' && !!entry.folder
+  const sources = [...new Set((entry.sources ?? []).map((source) => source.resolved?.via).filter((via): via is string => !!via))]
 
   async function act(task: () => Promise<unknown>): Promise<void> {
     setBusy(true)
@@ -130,6 +132,8 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
           )}
         </span>
       </div>
+      {active && entry.stage && <p className="dl-sub">{entry.stage}</p>}
+      {entry.status === 'browser' && entry.notice && <p className="dl-sub note">{entry.notice}</p>}
       {progress !== undefined && isUnfinished(entry) && (
         <div className={`dl-progress${entry.status === 'paused' || entry.retry ? ' idle' : ''}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
           <span style={{ width: `${Math.max(1, progress * 100)}%` }} />
@@ -143,6 +147,8 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
           {entry.notice && <p>{entry.notice}</p>}
           <dl className="dl-facts">
             {entry.flavor && (<><dt>Type</dt><dd>{entry.flavor}</dd></>)}
+            {sources.length > 0 && (<><dt>Source</dt><dd>{sources.join(', ')}</dd></>)}
+            {entry.verified && (<><dt>Checked</dt><dd>{entry.verified}</dd></>)}
             {entry.appId && (<><dt>Steam app</dt><dd className="num">{entry.appId}</dd></>)}
             <dt>Saved in</dt>
             <dd className="dl-path">{entry.folder ? `${entry.root}\\${entry.folder}` : entry.root}</dd>
@@ -216,7 +222,7 @@ export function DownloadsPage(): ReactNode {
       </header>
       {!entries.length && (
         <StatePanel icon={<Download size={30} />} title="No downloads yet">
-          Direct links from a build's Download menu appear here.
+          Direct links and supported file hosts from a build's Download menu appear here.
         </StatePanel>
       )}
       {active.length > 0 && (
