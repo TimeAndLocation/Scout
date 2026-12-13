@@ -6,6 +6,7 @@ import { api } from '@renderer/lib/api'
 import { formatRelative } from '@renderer/lib/format'
 import { useSettings } from '@renderer/lib/settings'
 import { clearAvailabilityCache, useAuthActions, useAuthStatus } from '@renderer/lib/useAvailability'
+import { Select } from '@renderer/components/Select'
 import { Segmented, Spinner, Switch } from '@renderer/components/ui'
 
 const REGIONS: Array<[string, string]> = [
@@ -138,18 +139,13 @@ export function SettingsPage(): ReactNode {
             <p>Which country's Steam store to browse. Some games are only listed in certain regions.</p>
           </div>
           <div className="control">
-            <select
-              className="select"
-              aria-label="Store region"
+            <Select
+              label="Store region"
               value={settings.region}
-              onChange={(e) => void update({ region: e.target.value })}
-            >
-              {REGIONS.map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              options={REGIONS.map(([value, label]) => ({ value, label }))}
+              onChange={(region) => void update({ region })}
+              align="right"
+            />
           </div>
         </div>
         <div className="setting">

@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check, ChevronDown } from 'lucide-react'
 import type { BrowseQuery, SortOption, SteamTag } from '@shared/types'
 import { api } from '@renderer/lib/api'
 import { SORT_LABELS } from '@renderer/lib/browseParams'
+import { useDismiss } from '@renderer/lib/useDismiss'
+import { Select } from './Select'
 
 /** Tags shown as one-click chips. Everything else lives in the tag picker. */
 const QUICK_TAGS = [19, 21, 122, 9, 599, 492, 1662, 1695, 3859, 1667, 701, 3810]
@@ -17,23 +19,8 @@ function TagPicker({ selected, onToggle }: { selected: number[]; onToggle(id: nu
   const tags = useTags()
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState('')
-  const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent): void => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
+  const close = useCallback(() => setOpen(false), [])
+  const ref = useDismiss(open, close)
 
   const visible = useMemo(() => {
     const f = filter.trim().toLowerCase()
@@ -80,22 +67,14 @@ function TagPicker({ selected, onToggle }: { selected: number[]; onToggle(id: nu
 
 /** Sort dropdown, sits next to the search field. */
 export function SortSelect({ query, onChange }: { query: BrowseQuery; onChange(patch: Partial<BrowseQuery>): void }): ReactNode {
-  const sortOptions = (Object.keys(SORT_LABELS) as SortOption[]).filter((s) => s !== 'relevance' || query.term)
+  const options = (Object.keys(SORT_LABELS) as SortOption[])
+    .filter((s) => s !== 'relevance' || query.term)
+    .map((s) => ({ value: s, label: SORT_LABELS[s] }))
   return (
-    <label className="sort-field">
-      <span>Sort</span>
-      <select
-        className="select"
-        value={query.sort}
-        onChange={(e) => onChange({ sort: e.target.value as SortOption })}
-      >
-        {sortOptions.map((s) => (
-          <option key={s} value={s}>
-            {SORT_LABELS[s]}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="sort-field">
+      <span aria-hidden>Sort</span>
+      <Select label="Sort" value={query.sort} options={options} onChange={(sort) => onChange({ sort })} align="right" />
+    </div>
   )
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
   AlertTriangle,
@@ -19,6 +19,7 @@ import type { BuildCandidate, BuildMatchStatus, DownloadLink, ForumTopic, LinkKi
 import { api } from '@renderer/lib/api'
 import { formatDate, formatRelative, hostOf } from '@renderer/lib/format'
 import { useAuthActions, type CheckState } from '@renderer/lib/useAvailability'
+import { useDismiss } from '@renderer/lib/useDismiss'
 import { Spinner, StatePanel } from './ui'
 
 const MATCH: Record<BuildMatchStatus, { label: string; tone: string }> = {
@@ -61,26 +62,6 @@ function CopyButton({ text }: { text: string }): ReactNode {
       {copied ? <Check size={15} /> : <Copy size={15} />}
     </button>
   )
-}
-
-function useDismiss(open: boolean, close: () => void): React.RefObject<HTMLDivElement | null> {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent): void => {
-      if (!ref.current?.contains(e.target as Node)) close()
-    }
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') close()
-    }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open, close])
-  return ref
 }
 
 /** One click when there is a single link, a mirror picker when there are several. */
