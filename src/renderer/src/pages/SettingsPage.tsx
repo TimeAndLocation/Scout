@@ -38,14 +38,22 @@ function SettingsIndex(): ReactNode {
   useEffect(() => {
     const root = document.getElementById('content')
     if (!root) return
+    // The current section is the one crossing a reading line a quarter of the way down.
+    // At the very bottom, a short last section wins only once its heading reaches the upper half.
     const onScroll = (): void => {
-      const top = root.getBoundingClientRect().top + 120
+      const rootTop = root.getBoundingClientRect().top
+      const line = rootTop + root.clientHeight * 0.25
       let next = SECTIONS[0][0]
       for (const [id] of SECTIONS) {
         const el = document.getElementById(id)
-        if (el && el.getBoundingClientRect().top <= top) next = id
+        if (el && el.getBoundingClientRect().top <= line) next = id
       }
-      if (root.scrollTop + root.clientHeight >= root.scrollHeight - 4) next = SECTIONS[SECTIONS.length - 1][0]
+      if (root.scrollTop + root.clientHeight >= root.scrollHeight - 4) {
+        for (const [id] of SECTIONS) {
+          const el = document.getElementById(id)
+          if (el && el.getBoundingClientRect().top <= rootTop + root.clientHeight * 0.5) next = id
+        }
+      }
       setCurrent(next)
     }
     onScroll()

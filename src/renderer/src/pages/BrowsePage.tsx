@@ -187,7 +187,6 @@ export function BrowsePage(): ReactNode {
             : ' '}
           </span>
         </div>
-        <SortSelect query={query} onChange={(patch) => update(patch)} />
       </header>
       <div ref={stickRef} className="sticky-sentinel" aria-hidden />
       <div className={`browse-toolbar${stuck ? ' stuck' : ''}`}>
@@ -217,6 +216,7 @@ export function BrowsePage(): ReactNode {
               </span>
             )}
           </div>
+          <SortSelect query={query} onChange={(patch) => update(patch)} />
         </div>
         <TagRow
           query={query}

@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { ThumbsDown, ThumbsUp } from 'lucide-react'
+import { Scale, ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { GameSummary } from '@shared/types'
 import { releaseYear, reviewBand } from '@renderer/lib/format'
 import { useLibrary } from '@renderer/lib/library'
@@ -48,8 +48,8 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
         <div className="tile-meta">
           <span>{year}</span>
           {review?.percent !== undefined ? (
-            <span className={`tile-score ${band}`} title={`${review.label}, ${review.percent}% positive`}>
-              {band === 'negative' ? <ThumbsDown size={12} /> : <ThumbsUp size={12} />}
+            <span className={`tile-score ${band}`} title={`${review.label}, ${review.percent}% positive`} aria-label={`${review.percent}% positive, ${review.label}`}>
+              {band === 'negative' ? <ThumbsDown size={12} /> : band === 'mixed' ? <Scale size={12} /> : <ThumbsUp size={12} />}
               <span className="num">{review.percent}%</span>
             </span>
           ) : (

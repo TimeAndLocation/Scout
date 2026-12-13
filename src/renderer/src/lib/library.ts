@@ -1,3 +1,4 @@
+import { formatDay } from './format'
 import { useSyncExternalStore } from 'react'
 import type { LibraryGame } from '@shared/types'
 import { api } from './api'
@@ -46,12 +47,7 @@ export function formatPlaytime(ms: number): string {
 /** "Today", "Yesterday", "Dec 3", "Dec 3, 2024". */
 export function formatPlayed(at: number | undefined): string {
   if (!at) return 'Never'
-  const date = new Date(at)
-  const today = new Date()
-  const days = Math.round((new Date(today.toDateString()).getTime() - new Date(date.toDateString()).getTime()) / 86_400_000)
-  if (days <= 0) return 'Today'
-  if (days === 1) return 'Yesterday'
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(date.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) })
+  return formatDay(at) ?? 'Never'
 }
 
 /** Remembers a small preference in this browser. Storage can be unavailable. */

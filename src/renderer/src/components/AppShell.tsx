@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router'
+import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router'
 import {
   ArrowLeft,
   ArrowRight,
@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   Library,
   MessagesSquare,
+  Monitor,
   Moon,
   Radar,
   Settings,
@@ -19,11 +20,57 @@ import {
 import { api } from '@renderer/lib/api'
 import { useSettings } from '@renderer/lib/settings'
 import { useAuthStatus } from '@renderer/lib/useAvailability'
-import { isActive, useDownloads } from '@renderer/lib/downloads'
+import { isUnfinished, useDownloads } from '@renderer/lib/downloads'
+import { useCrumb } from '@renderer/lib/crumb'
 import { useBrowserState } from '@renderer/lib/browser'
 import { useLibrary } from '@renderer/lib/library'
 
 const scrollPositions = new Map<string, number>()
+
+/** Top-level sections, in sidebar order. A game page belongs to the one it was opened from. */
+const SECTIONS = [
+  { path: '/', label: 'Store' },
+  { path: '/library', label: 'Library' },
+  { path: '/forums', label: 'Forum search' },
+  { path: '/downloads', label: 'Downloads' },
+  { path: '/browser', label: 'Browser' },
+  { path: '/settings', label: 'Settings' }
+] as const
+
+type SectionPath = (typeof SECTIONS)[number]['path']
+
+let lastSection: SectionPath = '/'
+
+function sectionOf(pathname: string): SectionPath | undefined {
+  if (pathname === '/') return '/'
+  return SECTIONS.find((section) => section.path !== '/' && (pathname === section.path || pathname.startsWith(`${section.path}/`)))?.path
+}
+
+/** The sidebar section that owns this page: its own, or the one the game page was opened from. */
+function useSection(): { section: SectionPath; nested: boolean } {
+  const { pathname } = useLocation()
+  const own = sectionOf(pathname)
+  if (own) {
+    lastSection = own
+    return { section: own, nested: false }
+  }
+  return { section: lastSection, nested: true }
+}
+
+function Breadcrumb({ section }: { section: SectionPath }): ReactNode {
+  const title = useCrumb()
+  const parent = SECTIONS.find((item) => item.path === section)!
+  return (
+    <nav className="crumbs" aria-label="Breadcrumb">
+      <Link to={parent.path}>{parent.label}</Link>
+      <span className="crumb-sep" aria-hidden>/</span>
+      <span aria-current="page">{title || 'Loading'}</span>
+    </nav>
+  )
+}
+
+const THEME_ORDER = ['dark', 'light', 'system'] as const
+const THEME_LABEL = { dark: 'Dark', light: 'Light', system: 'System' } as const
 
 /** Highest history index reached, so Forward knows when there is nothing ahead. */
 let maxIdx = 0
@@ -101,8 +148,17 @@ export function AppShell(): ReactNode {
   const contentRef = useRef<HTMLElement>(null)
   const navigate = useNavigate()
   const location = useLocation()
-  const { resolvedTheme, update } = useSettings()
-  const activeDownloads = useDownloads().filter(isActive).length
+  const { settings, update } = useSettings()
+  const downloads = useDownloads()
+  const openDownloads = downloads.filter(isUnfinished).length
+  const failedDownloads = downloads.filter((entry) => entry.status === 'failed').length
+  const downloadCount = openDownloads + failedDownloads
+  const { section, nested } = useSection()
+  const navClass = (path: SectionPath) => ({ isActive }: { isActive: boolean }) =>
+    `nav-link${isActive || (nested && section === path) ? ' active' : ''}`
+  const theme = settings.theme
+  const nextTheme = THEME_ORDER[(THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length]
+  const ThemeIcon = theme === 'dark' ? Moon : theme === 'light' ? Sun : Monitor
   const runningGames = useLibrary().filter((game) => game.running).length
   const browser = useBrowserState()
   const lastFocusCount = useRef(browser.focusCount)
@@ -147,35 +203,46 @@ export function AppShell(): ReactNode {
             <ArrowRight size={16} />
           </button>
         </nav>
+        {nested && <Breadcrumb section={section} />}
       </header>
 
       <aside className="sidebar">
         <nav className="nav" aria-label="Main">
-          <NavLink to="/" end className="nav-link">
+          <NavLink to="/" end className={navClass('/')}>
             <LayoutGrid size={17} />
             <span>Store</span>
           </NavLink>
-          <NavLink to="/library" className="nav-link">
+          <NavLink to="/library" className={navClass('/library')}>
             <Library size={17} />
             <span>Library</span>
-            {runningGames > 0 && <span className="chip-count nav-count running" title="Running">{runningGames}</span>}
+            {runningGames > 0 && (
+              <span className="nav-count running num" aria-label={`${runningGames} running`}>
+                {runningGames} running
+              </span>
+            )}
           </NavLink>
-          <NavLink to="/forums" className="nav-link">
+          <NavLink to="/forums" className={navClass('/forums')}>
             <MessagesSquare size={17} />
             <span>Forum search</span>
           </NavLink>
-          <NavLink to="/downloads" className="nav-link">
+          <NavLink to="/downloads" className={navClass('/downloads')}>
             <Download size={17} />
             <span>Downloads</span>
-            {activeDownloads > 0 && <span className="chip-count nav-count">{activeDownloads}</span>}
+            {downloadCount > 0 && (
+              <span
+                className={`nav-count num${failedDownloads ? ' attention' : ''}`}
+                aria-label={[openDownloads && `${openDownloads} in progress`, failedDownloads && `${failedDownloads} failed`].filter(Boolean).join(', ')}
+              >
+                {downloadCount}
+              </span>
+            )}
           </NavLink>
-          {(browser.open || location.pathname === '/browser') && (
-            <NavLink to="/browser" className="nav-link">
-              <Globe size={17} />
-              <span>Browser</span>
-            </NavLink>
-          )}
-          <NavLink to="/settings" className="nav-link">
+          <NavLink to="/browser" className={navClass('/browser')}>
+            <Globe size={17} />
+            <span>Browser</span>
+            {browser.open && <span className="nav-count num" aria-label="A page is open">1</span>}
+          </NavLink>
+          <NavLink to="/settings" className={navClass('/settings')}>
             <Settings size={17} />
             <span>Settings</span>
           </NavLink>
@@ -184,12 +251,13 @@ export function AppShell(): ReactNode {
         <div className="sidebar-footer">
           <AccountChip />
           <button
-            className="account-chip"
-            onClick={() => update({ theme: resolvedTheme === 'dark' ? 'light' : 'dark' })}
-            title="Toggle theme"
+            className="account-chip theme-chip"
+            onClick={() => void update({ theme: nextTheme })}
+            aria-label={`Theme: ${THEME_LABEL[theme]}. Switch to ${THEME_LABEL[nextTheme]}`}
+            data-tip={`Switch to ${THEME_LABEL[nextTheme]}`}
           >
-            {resolvedTheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-            <span className="label">{resolvedTheme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+            <ThemeIcon size={16} />
+            <span className="label">Theme: {THEME_LABEL[theme]}</span>
           </button>
         </div>
       </aside>

@@ -13,7 +13,8 @@ export function formatDate(value: string | number | undefined): string | undefin
 
 /**
  * The one date rule for lists and facts: relative within a week ("2 days ago"),
- * "Mar 4" earlier this year, "Mar 4, 2024" before that.
+ * otherwise the full date with its year ("Mar 4, 2026"), so dates in one list
+ * never mix formats.
  */
 export function formatDay(value: string | number | undefined): string | undefined {
   if (value === undefined) return undefined
@@ -22,7 +23,7 @@ export function formatDay(value: string | number | undefined): string | undefine
   const now = new Date()
   const days = Math.round((new Date(now.toDateString()).getTime() - new Date(d.toDateString()).getTime()) / 86_400_000)
   if (days >= 0 && days < 7) return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : `${days} days ago`
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 /** Shortens a Windows path in the middle so the drive and the last folders stay readable. */

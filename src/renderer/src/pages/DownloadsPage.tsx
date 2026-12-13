@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { ChevronRight, Download, ExternalLink, FolderOpen, Library, ListX, Pause, Play, RotateCcw, Square, Wand2 } from 'lucide-react'
+import { AlertTriangle, ChevronDown, Download, ExternalLink, FolderOpen, Library, ListX, Pause, Play, RotateCcw, Trash2, Wand2 } from 'lucide-react'
 import { isCleanSteamFiles } from '@shared/downloads'
 import type { DownloadEntry } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
-import { canResume, formatBytes, isActive, isUnfinished, progressOf, useDownloads } from '@renderer/lib/downloads'
+import { canResume, formatBytePair, formatBytes, formatEta, isActive, isUnfinished, progressOf, useDownloads } from '@renderer/lib/downloads'
 import { formatDay, formatRelative } from '@renderer/lib/format'
 import { useLibrary } from '@renderer/lib/library'
 import { useQuery } from '@tanstack/react-query'
@@ -31,22 +31,21 @@ function emulatorText(entry: DownloadEntry): { text: string; tone: string; title
   return { text: 'No Steam DLLs', tone: '', title: record.message }
 }
 
-/** Overall size: "31.2 GB of 52.8 GB" while running, the final size when done. */
-function sizeText(entry: DownloadEntry): string {
-  if (entry.status === 'downloading' || entry.status === 'paused' || entry.status === 'failed') {
-    if (!entry.received) return entry.total ? formatBytes(entry.total) : ''
-    return entry.total ? `${formatBytes(entry.received)} of ${formatBytes(entry.total)}` : formatBytes(entry.received)
+/** Overall size: "31.2 of 52.8 GB" while running, the final size when done. */
+function sizeText(entry: DownloadEntry): { text: string; muted?: boolean } {
+  if (entry.status === 'browser') return { text: 'Size unknown', muted: true }
+  if (entry.status === 'downloading' || entry.status === 'paused' || entry.status === 'failed' || entry.status === 'queued') {
+    if (!entry.received) return { text: entry.total ? formatBytes(entry.total) : '' }
+    return { text: entry.total ? formatBytePair(entry.received, entry.total) : formatBytes(entry.received) }
   }
-  if (entry.status === 'extracting') return `${entry.extractPercent ?? 0}% extracted`
-  return entry.status === 'finished' && entry.received ? formatBytes(entry.received) : ''
+  if (entry.status === 'extracting') return { text: entry.total ? formatBytes(entry.total) : '' }
+  return { text: entry.status === 'finished' && entry.received ? formatBytes(entry.received) : '' }
 }
 
-/** Where a multi-part download is: "Part 7 of 12, 1.1 GB of 4.4 GB". */
+/** Which part of a multi-part set is in flight: "Part 7 of 12". Bytes per part live in the details. */
 function partText(entry: DownloadEntry): string {
   if (entry.parts <= 1 || (entry.status !== 'downloading' && entry.status !== 'paused')) return ''
-  if (!entry.partReceived) return `Part ${entry.part} of ${entry.parts}`
-  const part = entry.partTotal ? `${formatBytes(entry.partReceived)} of ${formatBytes(entry.partTotal)}` : formatBytes(entry.partReceived)
-  return `Part ${entry.part} of ${entry.parts}, ${part}`
+  return `Part ${entry.part} of ${entry.parts}`
 }
 
 function Thumb({ entry }: { entry: DownloadEntry }): ReactNode {
@@ -75,19 +74,30 @@ function useTick(active: boolean): void {
   }, [active])
 }
 
-function speedText(entry: DownloadEntry, progress: number | undefined): string {
+/** The last column: percent while a download is open, when it ended otherwise. */
+function whenText(entry: DownloadEntry, progress: number | undefined): string {
   if (entry.retry) return `Retry in ${Math.max(0, Math.ceil((entry.retry.at - Date.now()) / 1000))} s`
-  if (entry.status === 'downloading' && entry.speed > 0) return `${formatBytes(entry.speed)}/s`
+  if (entry.status === 'extracting') return `${entry.extractPercent ?? 0}%`
   if ((entry.status === 'paused' || entry.status === 'downloading') && progress !== undefined) return `${Math.floor(progress * 100)}%`
-  if (entry.status === 'failed') return formatRelative(entry.finishedAt ?? entry.createdAt) ?? ''
-  return entry.finishedAt ? formatRelative(entry.finishedAt) ?? '' : ''
+  return formatRelative(entry.finishedAt ?? entry.createdAt) ?? ''
+}
+
+/** A 32px icon button with a tooltip that also shows on keyboard focus. */
+function RowIcon({ label, onClick, children, className = '' }: { label: string; onClick(): void; children: ReactNode; className?: string }): ReactNode {
+  return (
+    <button className={`icon-btn ${className}`} data-tip={label} aria-label={label} onClick={onClick}>
+      {children}
+    </button>
+  )
 }
 
 function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: boolean }): ReactNode {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [confirming, setConfirming] = useState(false)
   const active = isActive(entry)
+  const unfinished = isUnfinished(entry)
   const progress = progressOf(entry)
   const status = entry.retry ? { label: `Retrying ${entry.retry.attempt} of ${entry.retry.of}`, tone: 'warning' } : STATUS[entry.status]
   const resumable = canResume(entry)
@@ -95,6 +105,13 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
   const canPatch = entry.status === 'finished' && !!entry.folder
   const libraryGame = useLibrary().find((game) => game.downloadId === entry.id)
   const sources = [...new Set((entry.sources ?? []).map((source) => source.resolved?.via).filter((via): via is string => !!via))]
+
+  // Removing a half-finished download throws its bytes away, so it takes a second click.
+  useEffect(() => {
+    if (!confirming) return
+    const timer = setTimeout(() => setConfirming(false), 4000)
+    return () => clearTimeout(timer)
+  }, [confirming])
 
   async function act(task: () => Promise<unknown>): Promise<void> {
     setBusy(true)
@@ -111,89 +128,109 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
 
   const emulator = emulatorText(entry)
   const part = partText(entry)
+  const eta = formatEta(entry)
   const failed = entry.status === 'failed'
+  const size = sizeText(entry)
+  const removeLabel = unfinished ? 'Cancel and remove' : 'Remove from list'
+  const idle = entry.status === 'paused' || !!entry.retry
 
   return (
     <li className={`dl-row${open ? ' expanded' : ''}${failed ? ' failed' : ''}`}>
       <div className="dl-line" onClick={() => setOpen((value) => !value)}>
-        <button className="build-expand" aria-expanded={open} aria-label={`Details for ${entry.game}`}>
-          <ChevronRight size={15} />
-        </button>
         <Thumb entry={entry} />
         <span className="dl-name">
           <strong title={entry.game}>{entry.game}</strong>
           <span className="dl-meta">
             <span title={entry.version}>{entry.version}</span>
             {part && <span className="num">{part}</span>}
+            {entry.status === 'downloading' && entry.speed > 0 && <span className="num">{formatBytes(entry.speed)}/s</span>}
+            {eta && <span className="num">{eta}</span>}
             {active && entry.stage && <span>{entry.stage}</span>}
             {emulator && <span className={emulator.tone ? `tone-${emulator.tone}` : ''} title={emulator.title}>{emulator.text}</span>}
-            {failed && entry.error && <span className="tone-danger dl-reason" title={entry.error}>{entry.error}</span>}
           </span>
         </span>
         <span className="dl-status">
-          <span className={`badge ${status.tone}`} title={entry.error ?? entry.notice}>{status.label}</span>
+          <span className={`badge ${status.tone}`}>{status.label}</span>
           {entry.notice && entry.status === 'finished' && !entry.folder && <span className="badge warning" title={entry.notice}>Not extracted</span>}
         </span>
-        <span className="dl-size num">{sizeText(entry)}</span>
-        <span className="dl-speed num">{speedText(entry, progress)}</span>
+        <span className={`dl-size num${size.muted ? ' muted' : ''}`}>{size.text}</span>
+        <span className="dl-when num">{whenText(entry, progress)}</span>
         <span className="dl-actions" onClick={(event) => event.stopPropagation()}>
           {busy && <Spinner />}
           {entry.status === 'downloading' && (
-            <button className="icon-btn" title="Pause" aria-label="Pause" onClick={() => void act(() => api.downloads.pause(entry.id))}>
-              <Pause size={15} />
-            </button>
+            <RowIcon label="Pause" onClick={() => void act(() => api.downloads.pause(entry.id))}>
+              <Pause size={16} />
+            </RowIcon>
           )}
           {resumable && failed && (
-            <button className="btn sm" title="Try the remaining parts again" onClick={() => void act(() => api.downloads.resume(entry.id))}>
+            <button className="btn sm" data-tip="Try the remaining parts again" onClick={() => void act(() => api.downloads.resume(entry.id))}>
               <RotateCcw size={13} />
               Retry
             </button>
           )}
           {resumable && !failed && (
-            <button className="icon-btn" title="Resume" aria-label="Resume" onClick={() => void act(() => api.downloads.resume(entry.id))}>
-              <Play size={15} />
-            </button>
-          )}
-          {(active || entry.status === 'paused') && (
-            <button className="icon-btn" title="Cancel and delete the partial file" aria-label="Cancel" onClick={() => void act(() => api.downloads.cancel(entry.id))}>
-              <Square size={14} />
-            </button>
+            <RowIcon label="Resume" onClick={() => void act(() => api.downloads.resume(entry.id))}>
+              <Play size={16} />
+            </RowIcon>
           )}
           {entry.status === 'browser' && entry.sourceUrl && (
-            <button className="icon-btn" title="Open the page again" aria-label="Open the page again" onClick={() => void api.openExternal(entry.sourceUrl!)}>
-              <ExternalLink size={15} />
-            </button>
+            <RowIcon label="Open the page again" onClick={() => void api.openExternal(entry.sourceUrl!)}>
+              <ExternalLink size={16} />
+            </RowIcon>
           )}
           {libraryGame && (
-            <Link className="icon-btn" to={`/library/${libraryGame.id}`} title="Open in library" aria-label="Open in library">
-              <Library size={15} />
+            <Link className="icon-btn" to={`/library/${libraryGame.id}`} data-tip="Open in library" aria-label="Open in library">
+              <Library size={16} />
             </Link>
           )}
-          {!active && entry.status !== 'paused' && (entry.folder || entry.files.length > 0) && (
-            <button className="icon-btn" title="Show in folder" aria-label="Show in folder" onClick={() => void act(() => api.downloads.reveal(entry.id))}>
-              <FolderOpen size={15} />
-            </button>
+          {!unfinished && (entry.folder || entry.files.length > 0) && (
+            <RowIcon label="Show in folder" onClick={() => void act(() => api.downloads.reveal(entry.id))}>
+              <FolderOpen size={16} />
+            </RowIcon>
           )}
-          {!active && (
-            <button className="icon-btn" title="Remove from list" aria-label="Remove from list" onClick={() => void act(() => api.downloads.remove(entry.id))}>
-              <ListX size={16} />
+          {confirming ? (
+            <button className="btn sm danger-fill" autoFocus onBlur={() => setConfirming(false)} onClick={() => void act(() => api.downloads.remove(entry.id))}>
+              Cancel download
             </button>
+          ) : (
+            <RowIcon
+              label={removeLabel}
+              className="dl-remove"
+              onClick={() => (unfinished && entry.received > 0 ? setConfirming(true) : void act(() => api.downloads.remove(entry.id)))}
+            >
+              <Trash2 size={16} />
+            </RowIcon>
           )}
+          <RowIcon label={open ? 'Hide details' : 'Show details'} className="dl-expand" onClick={() => setOpen((value) => !value)}>
+            <ChevronDown size={16} />
+          </RowIcon>
         </span>
+        {failed && entry.error && (
+          <p className="dl-reason">
+            <AlertTriangle size={14} aria-hidden />
+            <span>{entry.error}</span>
+          </p>
+        )}
+        {entry.status === 'browser' && entry.notice && <p className="dl-reason note">{entry.notice}</p>}
+        {progress !== undefined && unfinished && (
+          <div
+            className={`dl-progress${idle ? ' idle' : ''}`}
+            role="progressbar"
+            aria-label={`${entry.game} progress`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress * 100)}
+          >
+            <span style={{ width: `${Math.max(1, progress * 100)}%` }} />
+          </div>
+        )}
+        {active && progress === undefined && <div className="progress-track dl-progress dl-indeterminate" />}
       </div>
-      {entry.status === 'browser' && entry.notice && <p className="dl-sub note">{entry.notice}</p>}
-      {progress !== undefined && isUnfinished(entry) && (
-        <div className={`dl-progress${entry.status === 'paused' || entry.retry ? ' idle' : ''}`} role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
-          <span style={{ width: `${Math.max(1, progress * 100)}%` }} />
-        </div>
-      )}
-      {active && progress === undefined && <div className="progress-track dl-indeterminate" />}
       {open && (
         <div className="dl-details">
           {error && <p className="dl-error">{error}</p>}
-          {entry.error && <p className="dl-error">{entry.error}</p>}
-          {entry.notice && <p>{entry.notice}</p>}
-          <dl className="dl-facts">
+          {entry.notice && entry.status !== 'browser' && <p>{entry.notice}</p>}
+          <dl className="kv dl-facts">
             {entry.flavor && (<><dt>Type</dt><dd>{entry.flavor}</dd></>)}
             {sources.length > 0 && (<><dt>Source</dt><dd>{sources.join(', ')}</dd></>)}
             {entry.verified && (<><dt>Checked</dt><dd>{entry.verified}</dd></>)}
@@ -210,7 +247,17 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
               </>
             )}
             {entry.password && (<><dt>Password</dt><dd className="dl-path">{entry.password}</dd></>)}
-            {entry.parts > 1 && (<><dt>Parts</dt><dd>{Math.min(entry.files.length, entry.parts)} of {entry.parts} downloaded</dd></>)}
+            {entry.parts > 1 && (
+              <>
+                <dt>Parts</dt>
+                <dd className="num">
+                  {Math.min(entry.files.length, entry.parts)} of {entry.parts} downloaded
+                  {unfinished && entry.partReceived !== undefined && entry.partTotal
+                    ? `, part ${entry.part} at ${formatBytePair(entry.partReceived, entry.partTotal)}`
+                    : ''}
+                </dd>
+              </>
+            )}
             <dt>Added</dt>
             <dd>{formatDay(entry.createdAt)}</dd>
             {entry.emulator && (

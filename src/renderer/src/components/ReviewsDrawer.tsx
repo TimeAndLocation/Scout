@@ -57,15 +57,15 @@ function ReviewItem({ review }: { review: SteamReview }): ReactNode {
         )}
         {review.postedAt && <time>{postedDate(review.postedAt)}</time>}
       </div>
-      <div ref={bodyRef} className={`review-body${expanded ? '' : ' clamped'}${overflows && !expanded ? ' faded' : ''}`}>
+      <div ref={bodyRef} className={`review-body${expanded ? '' : ' clamped'}`}>
         <SteamHtml html={review.html} />
       </div>
+      {(overflows || expanded) && (
+        <button className="btn ghost sm review-more" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+          {expanded ? 'Show less' : 'Read more'}
+        </button>
+      )}
       <footer className="review-foot">
-        {(overflows || expanded) && (
-          <button className="btn ghost sm review-more" onClick={() => setExpanded((v) => !v)}>
-            {expanded ? 'Show less' : 'Read more'}
-          </button>
-        )}
         {review.helpful ? (
           <span className="num">
             {formatNumber(review.helpful)} {review.helpful === 1 ? 'person' : 'people'} found this helpful
@@ -74,7 +74,7 @@ function ReviewItem({ review }: { review: SteamReview }): ReactNode {
         {review.url && (
           <button
             className="icon-btn"
-            title="Open on Steam"
+            data-tip="Open on Steam"
             aria-label="Open on Steam"
             onClick={() => void api.openExternal(review.url!)}
           >

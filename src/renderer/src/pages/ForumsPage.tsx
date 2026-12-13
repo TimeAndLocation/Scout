@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ChevronRight, ExternalLink, History, Link2, LogIn, Search, SearchX, X } from 'lucide-react'
 import { DEFAULT_SCAN_DEPTH, type ForumTopic, type ScanDepth } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
-import { formatCompact, formatRelative } from '@renderer/lib/format'
+import { formatCompact, formatDay, formatNumber, formatRelative } from '@renderer/lib/format'
 import { useAuthActions, useAvailabilityCheck } from '@renderer/lib/useAvailability'
 import { useLibrary } from '@renderer/lib/library'
 import { AvailabilityPanel, CheckAvailabilityButton, scanDepthToMaxPages } from '@renderer/components/AvailabilityPanel'
@@ -51,13 +51,7 @@ function TopicDetail({ topic }: { topic: ForumTopic }): ReactNode {
     <div>
       <div className="topic-head">
         <h2>{topic.title}</h2>
-        <div className="m">
-          {topic.forumName && <span>{topic.forumName}</span>}
-          {topic.author && <span>by {topic.author}</span>}
-          {topic.replies !== undefined && <span className="num">{formatCompact(topic.replies)} replies</span>}
-          {topic.views !== undefined && <span className="num">{formatCompact(topic.views)} views</span>}
-          {topic.lastPostAt && <span>Last post {formatRelative(topic.lastPostAt)}</span>}
-        </div>
+        {topic.forumName && <p className="m">in {topic.forumName}</p>}
         <div className="actions">
           <CheckAvailabilityButton
             label={check.state.status === 'done' ? 'Check again' : 'Check this topic'}
@@ -72,7 +66,46 @@ function TopicDetail({ topic }: { topic: ForumTopic }): ReactNode {
         </div>
       </div>
       {check.state.status === 'idle' && (
-        <p className="topic-hint">Check this topic to list its builds, versions and download links. Scout reads the newest pages first.</p>
+        <section className="topic-card" aria-label="About this topic">
+          <dl className="kv">
+            <dt>Status</dt>
+            <dd>Not checked yet</dd>
+            {topic.forumName && (
+              <>
+                <dt>Forum</dt>
+                <dd>{topic.forumName}</dd>
+              </>
+            )}
+            {topic.author && (
+              <>
+                <dt>Started by</dt>
+                <dd>{topic.author}</dd>
+              </>
+            )}
+            {topic.replies !== undefined && (
+              <>
+                <dt>Replies</dt>
+                <dd className="num">{formatNumber(topic.replies)}</dd>
+              </>
+            )}
+            {topic.views !== undefined && (
+              <>
+                <dt>Views</dt>
+                <dd className="num">{formatNumber(topic.views)}</dd>
+              </>
+            )}
+            {topic.lastPostAt && (
+              <>
+                <dt>Last post</dt>
+                <dd>{formatDay(topic.lastPostAt)}</dd>
+              </>
+            )}
+          </dl>
+          <p className="topic-hint">
+            A check lists the builds in this topic with their versions, sizes and download links. Scout reads the newest pages first, so recent
+            uploads show up even in long topics.
+          </p>
+        </section>
       )}
       <AvailabilityPanel state={check.state} onRun={() => run()} onCancel={check.cancel} />
     </div>
@@ -186,9 +219,11 @@ export function ForumsPage(): ReactNode {
 
   if (!q.trim()) {
     const recent = readRecent()
-    const fromLibrary = [...new Set(library.map((game) => game.name))]
-      .filter((name) => !recent.some((item) => item.toLowerCase() === name.toLowerCase()))
-      .slice(0, 6)
+    const seen = new Set<string>()
+    const fromLibrary = library
+      .filter((game) => !seen.has(game.name) && !!seen.add(game.name))
+      .filter((game) => !recent.some((item) => item.toLowerCase() === game.name.toLowerCase()))
+      .slice(0, 8)
     return (
       <div className="page forums-start">
         <header className="page-header">
@@ -202,11 +237,11 @@ export function ForumsPage(): ReactNode {
           <section className="forums-recent">
             <h2 className="section-title">From your library</h2>
             <ul>
-              {fromLibrary.map((item) => (
-                <li key={item}>
-                  <button onClick={() => searchFor(item)}>
-                    <Search size={15} />
-                    <span>{item}</span>
+              {fromLibrary.map((game) => (
+                <li key={game.id}>
+                  <button onClick={() => searchFor(game.name)}>
+                    {game.art?.icon ? <img className="forums-icon" src={game.art.icon} alt="" /> : <Search size={15} />}
+                    <span>{game.name}</span>
                     <ChevronRight size={14} />
                   </button>
                 </li>
@@ -257,7 +292,7 @@ export function ForumsPage(): ReactNode {
           <button key={t.id} className="topic-row" aria-current={t.id === selected?.id} onClick={() => select(t)}>
             <span className="t">{t.title}</span>
             <span className="m">
-              {t.forumName && <span className="forum-tag">{t.forumName}</span>}
+              {t.forumName && <span>{t.forumName}</span>}
               {t.replies !== undefined && <span className="num">{formatCompact(t.replies)} replies</span>}
               {t.lastPostAt && <span>Last post {formatRelative(t.lastPostAt)}</span>}
             </span>

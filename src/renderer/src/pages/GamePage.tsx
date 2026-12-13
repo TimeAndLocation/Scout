@@ -7,6 +7,7 @@ import { api, errorInfo } from '@renderer/lib/api'
 import { decodeEntities, formatNumber, reviewBand } from '@renderer/lib/format'
 import { useSettings } from '@renderer/lib/settings'
 import { useAvailabilityCheck } from '@renderer/lib/useAvailability'
+import { useSetCrumb } from '@renderer/lib/crumb'
 import { AvailabilityPanel, CheckAvailabilityButton, scanDepthToMaxPages } from '@renderer/components/AvailabilityPanel'
 import { ReviewsDrawer } from '@renderer/components/ReviewsDrawer'
 import { ScreenshotGallery } from '@renderer/components/ScreenshotGallery'
@@ -17,19 +18,38 @@ function platformList(p: GameDetails['platforms']): string {
   return [p.windows && 'Windows', p.mac && 'macOS', p.linux && 'Linux'].filter(Boolean).join(', ')
 }
 
-function Hero({ image, fallback }: { image?: string; fallback?: string }): ReactNode {
+/**
+ * Key art at full strength with the game's logo on it, like the Library. When
+ * Steam has no logo, the capsule stands in for it.
+ */
+function Hero({ appId, image, capsule, name }: { appId: number; image?: string; capsule?: string; name: string }): ReactNode {
   const [failed, setFailed] = useState(false)
-  const src = !failed && image ? image : fallback
+  const [logoFailed, setLogoFailed] = useState(false)
+  const src = !failed && image ? image : capsule
   return (
-    <div className="hero" aria-hidden>
+    <div className="hero">
       {src && (
         <img
-          className={`hero-img${src === fallback ? ' blurred' : ''}`}
+          className={`hero-img${src === capsule ? ' blurred' : ''}`}
           src={src}
           alt=""
           onError={() => setFailed(true)}
         />
       )}
+      <div className="hero-mark">
+        {!logoFailed ? (
+          <img
+            className="hero-logo"
+            src={`https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/logo.png`}
+            alt={name}
+            onError={() => setLogoFailed(true)}
+          />
+        ) : capsule ? (
+          <img className="capsule" src={capsule} alt="" />
+        ) : (
+          <div className="capsule skeleton" />
+        )}
+      </div>
     </div>
   )
 }
@@ -51,7 +71,11 @@ function StickyHeader({
     const el = watch.current
     const root = document.getElementById('content')
     if (!el || !root) return
-    const io = new IntersectionObserver(([entry]) => setShown(!entry.isIntersecting && entry.boundingClientRect.top < 0), { root })
+    // Show the bar once the action bar has slid under where the bar would sit.
+    const io = new IntersectionObserver(
+      ([entry]) => setShown(!entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0)),
+      { root, rootMargin: '-56px 0px 0px 0px' }
+    )
     io.observe(el)
     return () => io.disconnect()
   }, [watch])
@@ -91,6 +115,7 @@ export function GamePage(): ReactNode {
   const closeReviews = useCallback(() => window.history.back(), [])
   const d = details.data
   const name = d?.name ?? summary?.name ?? ''
+  useSetCrumb(name)
 
   const runGame = (depth: ScanDepth = scanDepth): void => {
     setScanDepth(depth)
@@ -128,15 +153,10 @@ export function GamePage(): ReactNode {
       <StickyHeader watch={actionBarRef} image={d?.headerImage ?? summary?.headerImage} name={name}>
         <CheckAvailabilityButton label={checkLabel} running={running} disabled={!name} quiet={hasBuilds} depth={scanDepth} onCheck={runGame} />
       </StickyHeader>
-      <Hero key={appId} image={d?.heroImage} fallback={d?.headerImage ?? summary?.headerImage} />
+      <Hero key={appId} appId={appId} name={name} image={d?.heroImage} capsule={d?.headerImage ?? summary?.headerImage} />
 
       <div className="page" style={{ paddingTop: 0 }}>
         <div className="game-head">
-          {d || summary ? (
-            <img className="capsule" src={d?.headerImage ?? summary?.headerImage} alt="" />
-          ) : (
-            <div className="capsule skeleton" />
-          )}
           <div>
             {name ? <h1 className="game-title">{name}</h1> : <div className="skeleton" style={{ height: 36, width: 320 }} />}
             <p className="game-byline">
@@ -227,23 +247,11 @@ export function GamePage(): ReactNode {
             <aside className="game-aside">
               <div className="aside-block">
                 <h2 className="section-title">Details</h2>
-                <dl className="facts-list">
-                  {d.developers.length > 0 && (
-                    <>
-                      <dt>Developer</dt>
-                      <dd>{d.developers.join(', ')}</dd>
-                    </>
-                  )}
+                <dl className="kv">
                   {d.publishers.length > 0 && (
                     <>
                       <dt>Publisher</dt>
                       <dd>{d.publishers.join(', ')}</dd>
-                    </>
-                  )}
-                  {d.releaseDate.date && (
-                    <>
-                      <dt>Release</dt>
-                      <dd>{d.releaseDate.date}</dd>
                     </>
                   )}
                   <dt>Platforms</dt>

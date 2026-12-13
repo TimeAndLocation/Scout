@@ -66,9 +66,33 @@ export function formatBytes(bytes: number | undefined): string {
 export function progressOf(entry: DownloadEntry): number | undefined {
   if (entry.status === 'extracting') return (entry.extractPercent ?? 0) / 100
   if (entry.status !== 'downloading' && entry.status !== 'paused') return entry.status === 'finished' ? 1 : undefined
+  // Bytes are the truth whenever the full size is known, so the bar, the
+  // percentage and "31.2 GB of 52.8 GB" always agree.
+  if (entry.total) return Math.min(1, entry.received / entry.total)
   if (entry.parts > 1) {
     const part = entry.partTotal ? (entry.partReceived ?? 0) / entry.partTotal : 0
     return (entry.part - 1 + part) / entry.parts
   }
-  return entry.total ? entry.received / entry.total : undefined
+  return undefined
+}
+
+/** "31.2 of 52.8 GB" when both share a unit, else "820 MB of 1.2 GB". */
+export function formatBytePair(done: number, total: number): string {
+  const a = formatBytes(done)
+  const b = formatBytes(total)
+  const unitA = a.split(' ')[1]
+  const unitB = b.split(' ')[1]
+  return unitA === unitB ? `${a.split(' ')[0]} of ${b}` : `${a} of ${b}`
+}
+
+/** "28 min left", "3 h 10 min left", or undefined while the rate is unknown. */
+export function formatEta(entry: DownloadEntry): string | undefined {
+  if (entry.status !== 'downloading' || !entry.total || entry.speed <= 0) return undefined
+  const seconds = (entry.total - entry.received) / entry.speed
+  if (!Number.isFinite(seconds) || seconds < 0) return undefined
+  if (seconds < 60) return 'Under a minute left'
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes} min left`
+  const hours = Math.floor(minutes / 60)
+  return `${hours} h ${minutes % 60} min left`
 }

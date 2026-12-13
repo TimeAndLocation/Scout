@@ -301,7 +301,7 @@ function Manage({ game, onExecutable, onRemove }: { game: LibraryGame; onExecuta
 
   return (
     <div className="popover-anchor" ref={ref}>
-      <button className="lib-bar-btn" aria-label="Manage" title="Manage" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <button className="lib-bar-btn" aria-label="Manage" data-tip="Manage" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <Settings size={18} />
       </button>
       {open && (
@@ -373,10 +373,10 @@ function InfoCard({ game, onExecutable }: { game: LibraryGame; onExecutable(): v
   return (
     <div className="lib-card">
       <h3>Install</h3>
-      <dl className="lib-facts">
+      <dl className="kv lib-facts">
         <dt>Folder</dt>
         <dd>
-          <span className="dl-path lib-path" title={game.folder}>{middlePath(game.folder)}</span>
+          <span className="dl-path lib-path" title={game.folder}>{middlePath(game.folder, 1)}</span>
           <button className="btn ghost sm lib-fact-btn" onClick={() => void api.library.reveal(game.id).catch(() => undefined)}>
             <FolderOpen size={13} /> Open folder
           </button>
@@ -421,7 +421,7 @@ function AboutCard({ appId }: { appId: number }): ReactNode {
     <div className="lib-card">
       <h3>About</h3>
       {data.shortDescription && <p className="lib-about">{data.shortDescription}</p>}
-      <dl className="lib-facts">
+      <dl className="kv lib-facts">
         {data.developers.length > 0 && (
           <>
             <dt>Developer</dt>
@@ -441,9 +441,6 @@ function AboutCard({ appId }: { appId: number }): ReactNode {
           </>
         )}
       </dl>
-      <Link className="btn sm lib-store-link" to={`/game/${appId}`}>
-        <ShoppingBag size={14} /> Store page
-      </Link>
     </div>
   )
 }
@@ -452,6 +449,7 @@ function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void })
   const [dialog, setDialog] = useState<'exe' | 'remove'>()
   const [favError, setFavError] = useState<string>()
   const viewRef = useRef<HTMLElement>(null)
+  const heroRef = useRef<HTMLDivElement>(null)
   const [stuck, setStuck] = useState(false)
 
   useEffect(() => {
@@ -464,7 +462,7 @@ function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void })
   useEffect(() => {
     const el = viewRef.current
     if (!el) return
-    const onScroll = (): void => setStuck(el.scrollTop > 220)
+    const onScroll = (): void => setStuck(el.scrollTop >= (heroRef.current?.offsetHeight ?? 220) - 1)
     onScroll()
     el.addEventListener('scroll', onScroll, { passive: true })
     return () => el.removeEventListener('scroll', onScroll)
@@ -477,7 +475,9 @@ function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void })
 
   return (
     <section className="lib-view" ref={viewRef} aria-label={game.name}>
-      <Hero game={game} />
+      <div ref={heroRef}>
+        <Hero game={game} />
+      </div>
 
       <div className={`lib-bar${stuck ? ' stuck' : ''}`}>
         <span className="lib-bar-title" aria-hidden={!stuck}>
@@ -502,12 +502,17 @@ function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void })
           )}
         </dl>
         <span className="spacer" />
+        {game.appId && (
+          <Link className="btn ghost lib-bar-link" to={`/game/${game.appId}`}>
+            <ShoppingBag size={15} /> <span>Store page</span>
+          </Link>
+        )}
         <button
           className={`lib-bar-btn fav${game.favorite ? ' on' : ''}`}
           onClick={toggleFavorite}
           aria-pressed={game.favorite}
           aria-label={game.favorite ? 'Remove from favorites' : 'Add to favorites'}
-          title={favError ?? (game.favorite ? 'Remove from favorites' : 'Add to favorites')}
+          data-tip={favError ?? (game.favorite ? 'Remove from favorites' : 'Add to favorites')}
         >
           <Star size={18} fill={game.favorite ? 'currentColor' : 'none'} />
         </button>
