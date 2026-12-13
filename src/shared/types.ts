@@ -18,7 +18,7 @@ export interface Settings {
   showAdultContent: boolean
   /**
    * When true the availability checker returns generated sample data instead of
-   * hitting cs.rin.ru. Flip the default to false once the real provider ships.
+   * hitting cs.rin.ru.
    */
   useMockAvailability: boolean
 }
@@ -27,7 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   region: 'us',
   showAdultContent: false,
-  useMockAvailability: true
+  useMockAvailability: false
 }
 
 // ---------------------------------------------------------------------------

@@ -7,7 +7,7 @@ A desktop app for browsing Steam games and checking whether cs.rin.ru has a buil
 - **Forum search.** The manual mode. Search cs.rin.ru topics yourself, pick one, and check only that topic.
 - **Settings.** Dark, light or system theme, cs.rin.ru sign-in, Steam store region, and a switch for sample data.
 
-The cs.rin.ru scraper is not written yet. Until it is, "Use sample data" in Settings is on, and availability checks return generated example builds with example.com links. See [docs/HANDOFF-csrin.md](docs/HANDOFF-csrin.md).
+Live availability checks are on by default. Sign in through **Settings > Sign in** to see member-only links. **Use sample data** switches to generated examples. Scout reads forum posts, not the files they link to. A Steam match does not verify a download's safety or availability. See [docs/HANDOFF-csrin.md](docs/HANDOFF-csrin.md).
 
 ## Running it
 
@@ -30,7 +30,7 @@ src/shared/        Types and the IPC contract used by every process
 src/main/          Electron main process
   services/steam/  Steam store client (search, details, tags) and build info
   availability/    Availability checker: service, version matching, providers
-    csrin/         cs.rin.ru browser session, login window, provider stub
+    csrin/         cs.rin.ru browser session, login window, parser and provider
 src/preload/       Exposes window.api to the UI
 src/renderer/      React UI (pages, components, styles)
 ```
@@ -48,5 +48,6 @@ All network requests run in the main process. The UI only talks to `window.api`,
 | Tags | `store.steampowered.com/tagdata/populartags/english` |
 | Current build ID and branches | `api.steamcmd.net/v1/info/<appid>` |
 | Patch note titles | `ISteamNews/GetNewsForApp` |
+| Forum topics and uploads | `cs.rin.ru/forum/search.php` and `viewtopic.php` in Scout's browser session |
 
 None of these need an API key.

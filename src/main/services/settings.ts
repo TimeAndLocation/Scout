@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/types'
 
@@ -13,11 +13,27 @@ function filePath(): string {
 }
 
 export function loadSettings(): Settings {
+  const path = filePath()
+  let raw: Partial<Settings> = {}
   try {
-    const raw = JSON.parse(readFileSync(filePath(), 'utf8')) as Partial<Settings>
+    if (existsSync(path)) raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<Settings>
     current = { ...DEFAULT_SETTINGS, ...raw }
   } catch {
     current = { ...DEFAULT_SETTINGS }
+    return current
+  }
+  const marker = join(dirname(path), '.csrin-provider-enabled')
+  if (!existsSync(marker)) {
+    try {
+      mkdirSync(dirname(path), { recursive: true })
+      if (raw.useMockAvailability === true) {
+        current.useMockAvailability = false
+        writeFileSync(path, JSON.stringify({ ...raw, useMockAvailability: false }, null, 2))
+      }
+      writeFileSync(marker, '')
+    } catch (err) {
+      console.error('[settings] failed to migrate availability provider', err)
+    }
   }
   return current
 }

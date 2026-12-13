@@ -113,8 +113,7 @@ export function SettingsPage(): ReactNode {
           <div className="label">
             <strong>Use sample data</strong>
             <p>
-              Availability checks return generated example builds instead of reading cs.rin.ru. Useful while the forum
-              checker is being built. Sample links point to example.com.
+              Availability checks return generated example builds instead of reading cs.rin.ru. Sample links point to example.com.
             </p>
           </div>
           <div className="control">

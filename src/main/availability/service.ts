@@ -46,11 +46,13 @@ async function run(
 
   try {
     const result = await task(p, ctx)
+    controller.signal.throwIfAborted()
     const appId = appIdHint ?? result.topic?.appId
     let buildInfo: SteamBuildInfo | undefined
     if (appId && result.builds.length) {
       ctx.report('Comparing with Steam builds')
       buildInfo = await getBuildInfo(appId).catch(() => undefined)
+      controller.signal.throwIfAborted()
     }
     return {
       ...base,

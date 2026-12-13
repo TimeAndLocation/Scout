@@ -2,6 +2,7 @@ import { BrowserWindow, session, shell, type Session } from 'electron'
 import { AppError } from '@shared/ipc'
 import type { AuthStatus } from '@shared/types'
 import { BROWSER_UA } from '../../services/http'
+import { CSRIN_FORUM, CSRIN_ORIGIN, parseSession } from './parser'
 
 /**
  * Transport for cs.rin.ru. Owns the persistent browser session the user signs
@@ -13,13 +14,9 @@ import { BROWSER_UA } from '../../services/http'
  *    /securitycheck/<path>. A real browser window passes it in about a second.
  *  - Download links need a signed-in account (phpBB login at ucp.php?mode=login).
  *
- * Not verified yet (next agent): whether `session.fetch` alone keeps working
- * after the token is set, how long the token lasts, and the exact markup for
- * the logged-in user name.
+ * The menu logout link includes an image before the account name.
  */
 
-export const CSRIN_ORIGIN = 'https://cs.rin.ru'
-export const CSRIN_FORUM = `${CSRIN_ORIGIN}/forum`
 export const CSRIN_PARTITION = 'persist:csrin'
 
 const SECURITY_TITLE = /CS RIN - Security check/i
@@ -38,17 +35,6 @@ export function csrinSession(): Session {
 
 export function isSecurityCheck(html: string): boolean {
   return SECURITY_TITLE.test(html.slice(0, 2000))
-}
-
-/** phpBB shows a logout link (ucp.php?mode=logout) only to signed-in users. */
-export function looksSignedIn(html: string): boolean {
-  return /ucp\.php\?mode=logout/i.test(html)
-}
-
-/** Best effort: phpBB themes render "Logout [ name ]". Verify against real markup. */
-export function extractUsername(html: string): string | undefined {
-  const m = html.match(/mode=logout[^>]*>[^<]*\[\s*([^\]<]+?)\s*\]/i)
-  return m?.[1]
 }
 
 function hiddenWindow(): BrowserWindow {
@@ -75,8 +61,10 @@ function hiddenWindow(): BrowserWindow {
  * or when plain `fetchHtml` keeps hitting the check.
  */
 export async function renderHtml(url: string, signal?: AbortSignal): Promise<{ url: string; html: string }> {
+  if (signal?.aborted) throw new AppError('CANCELLED', 'Cancelled')
   csrinSession()
   const win = hiddenWindow()
+  const lifetime = new AbortController()
   try {
     const done = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(
@@ -99,13 +87,14 @@ export async function renderHtml(url: string, signal?: AbortSignal): Promise<{ u
       signal?.addEventListener('abort', () => {
         clearTimeout(timer)
         reject(new AppError('CANCELLED', 'Cancelled'))
-      })
+      }, { once: true, signal: lifetime.signal })
     })
     void win.loadURL(url).catch(() => undefined) // errors surface through did-fail-load
     await done
     const html: string = await win.webContents.executeJavaScript('document.documentElement.outerHTML')
     return { url: win.webContents.getURL(), html }
   } finally {
+    lifetime.abort()
     if (!win.isDestroyed()) win.destroy()
   }
 }
@@ -127,7 +116,7 @@ export async function fetchHtml(url: string, signal?: AbortSignal): Promise<Fetc
   const attempt = async (): Promise<FetchedPage> => {
     try {
       const res = await ses.fetch(url, {
-        signal: signal ?? AbortSignal.timeout(20_000),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000),
         credentials: 'include',
         headers: { 'Accept-Language': 'en-US,en;q=0.9' }
       })
@@ -166,6 +155,17 @@ function debug(msg: string): void {
 
 let authStatus: AuthStatus = { state: 'unknown' }
 let authCheck: Promise<AuthStatus> | null = null
+let sessionVersion = 0
+
+export function currentSession(): number {
+  return sessionVersion
+}
+
+export function signedOut(explicit = false): AuthStatus {
+  if (explicit || authStatus.state === 'signed-in') sessionVersion++
+  authStatus = { state: 'signed-out', checkedAt: Date.now() }
+  return authStatus
+}
 
 export async function getAuthStatus(refresh = false): Promise<AuthStatus> {
   if (!refresh && authStatus.state !== 'unknown') return authStatus
@@ -174,9 +174,9 @@ export async function getAuthStatus(refresh = false): Promise<AuthStatus> {
     try {
       const page = await fetchHtml(`${CSRIN_FORUM}/index.php`)
       if (isSecurityCheck(page.html)) throw new Error('could not get past the security check')
-      authStatus = looksSignedIn(page.html)
-        ? { state: 'signed-in', username: extractUsername(page.html), checkedAt: Date.now() }
-        : { state: 'signed-out', checkedAt: Date.now() }
+      const { signedIn, username } = parseSession(page.html)
+      if (!signedIn) return signedOut()
+      authStatus = { state: 'signed-in', username, checkedAt: Date.now() }
     } catch (err) {
       authStatus = { state: 'error', message: (err as Error).message, checkedAt: Date.now() }
     }
@@ -207,7 +207,7 @@ export function openLoginWindow(parent?: BrowserWindow): Promise<AuthStatus> {
 
     // Keep forum navigation inside the window, send everything else to the OS browser.
     win.webContents.setWindowOpenHandler(({ url }) => {
-      if (url.startsWith(CSRIN_ORIGIN)) void win.loadURL(url)
+      if (URL.parse(url)?.origin === CSRIN_ORIGIN) void win.loadURL(url)
       else if (/^https?:/.test(url)) void shell.openExternal(url)
       return { action: 'deny' }
     })
@@ -216,10 +216,10 @@ export function openLoginWindow(parent?: BrowserWindow): Promise<AuthStatus> {
     win.webContents.on('did-finish-load', async () => {
       if (closing || win.isDestroyed()) return
       const url = win.webContents.getURL()
-      if (/mode=login/.test(url)) return
+      if (URL.parse(url)?.origin !== CSRIN_ORIGIN) return
       try {
         const signedIn: boolean = await win.webContents.executeJavaScript(
-          `!!document.querySelector('a[href*="mode=logout"]')`
+          `!!document.querySelector('#menubar a[href*="mode=logout"], #username_logged_in a[href*="mode=logout"]')`
         )
         if (signedIn) {
           closing = true
@@ -231,6 +231,7 @@ export function openLoginWindow(parent?: BrowserWindow): Promise<AuthStatus> {
     })
 
     win.on('closed', () => {
+      sessionVersion++
       authStatus = { state: 'unknown' }
       void getAuthStatus(true).then(resolve)
     })
@@ -241,6 +242,5 @@ export function openLoginWindow(parent?: BrowserWindow): Promise<AuthStatus> {
 
 export async function logout(): Promise<AuthStatus> {
   await csrinSession().clearStorageData()
-  authStatus = { state: 'signed-out', checkedAt: Date.now() }
-  return authStatus
+  return signedOut(true)
 }

@@ -1,8 +1,8 @@
 # Handoff: the cs.rin.ru checker
 
-You're picking up a working Electron app. The Steam side is done. Your job is the part that reads cs.rin.ru: forum search, finding the right topic for a game, and pulling builds and download links out of a topic.
+The live checker is implemented and enabled by default. This document records the provider contract, original acceptance criteria and live verification. The first launch switches legacy sample mode off, then writes `.csrin-provider-enabled` beside `settings.json` so later choices are preserved.
 
-Read `README.md` first for how to run it. Then read the files listed under "Where things are". They're short.
+Read `README.md` first for how to run it. See "What's already built" for the code layout.
 
 ## What the user wants
 
@@ -12,10 +12,10 @@ The user has a cs.rin.ru account and signs in through the app's own browser wind
 
 ## What's already built
 
-You don't need to touch the UI, IPC, or Steam code. All of this works today with sample data:
+The real provider and the sample provider use the same UI, IPC and Steam matcher.
 
 - **The provider contract.** `src/main/availability/provider.ts` defines `AvailabilityProvider` with three methods: `searchForums`, `checkGame`, `checkTopic`. The result types (`ForumTopic`, `BuildCandidate`, `DownloadLink`) are in `src/shared/types.ts`, with comments on each field.
-- **The stub you'll fill in.** `src/main/availability/csrin/provider.ts`. Every method throws `NOT_IMPLEMENTED` right now. The doc comment at the top spells out what each method should return.
+- **The provider.** `src/main/availability/csrin/provider.ts` serializes requests, caches parsed results for four minutes per session, and follows topic pagination. `parser.ts` handles the markup without Electron. Search uses the first results page. Automatic matching checks up to four ranked topics for the Steam ID, then falls back to an exact normalized title only if the post has no Steam ID.
 - **The orchestration.** `src/main/availability/service.ts` picks the provider, forwards `ctx.report()` progress lines to the UI, handles Cancel through `ctx.signal`, and turns thrown errors into result states. `AppError('LOGIN_REQUIRED', msg)` becomes a "Sign in" prompt in the UI. Any other error becomes "Check failed" with your message.
 - **Version matching.** After your provider returns, the service fetches Steam's build info and runs `annotateBuilds()` from `versionMatch.ts`. You only fill `buildId`, `version` and `postedAt` on each `BuildCandidate` as best the post allows. The matcher handles the rest: an exact Steam build ID beats a version string found in patch-note titles, and that beats comparing the post date with Steam's last update.
 - **The transport.** `src/main/availability/csrin/client.ts`:
@@ -51,17 +51,21 @@ Other parts of the panel:
 - Every first request returns HTTP 401 with a page titled `CS RIN - Security check`. An inline script sets a `securitytoken` cookie and redirects through `/securitycheck/<path>`. Plain curl or `net.fetch` can't get past it.
 - `fetchHtml` handles it. It sees the check page, loads the URL once in a hidden window (about one second), then retries with `session.fetch`. After that, plain `session.fetch` keeps working with the cookie, at about 200 ms per page. I confirmed this with `SCOUT_DEBUG_CSRIN=1`, which logs `security check ... solving` and then `fetch ok after solve 200`.
 - The forum runs phpBB. The login page is `https://cs.rin.ru/forum/ucp.php?mode=login`.
+- The user's persisted login survived restarts. `window.api.auth.status(true)` returned signed-in with a username. The `#menubar` logout anchor contains an image before `Logout [ name ]`, so `parseSession()` reads the anchor text rather than matching raw HTML.
+- `search.php?keywords=...&sf=titleonly&sr=topics` returned three topics for Hollow Knight and two for A Short Hike. `a.topictitle` identifies a row. The forum link, `.topicauthor` and `.topicdetails` provide the section, author, counts and last post. Main Forum is `f=10`. Empty searches explicitly report zero matches.
+- On the English rinDark theme, `a.titles` identifies a topic. `p.gensmall` contains `start=` links, with 15 posts per full page observed. Posts have `a[name=p...]` inside `table.tablebg`; the first `.postbody` is the message and a second can be a signature. Spoilers use `.quotecontent` too, so only quoted replies following `.quotetitle` are discarded. Guest pages replace links with `.link_removed` and `[[Please login to see this link.]]`.
+- A Short Hike (`t=95852`, app `1055540`): six pages, 26 candidates including build `20289045` (Latest) and `12903118` (Older). Two mirror landing pages responded to HEAD with HTTP 200. No files were downloaded.
+- Hollow Knight: Silksong (`t=95132`, app `1030300`): the built app returned 83 candidates across 17 pages, including `v1.1.33339` with Steam build `27278562` (Latest). A manual topic recheck inferred the same app ID and reused the cache. Cancelling a separate Hollow Knight check during pagination returned `CANCELLED` through IPC.
+- An isolated guest profile returned `login-required` for automatic and manual checks. The live profile migrated only `useMockAvailability`; a separate profile retained a subsequent opt-in to sample mode.
 
 ## What I did not verify
 
-I never signed in, so these are guesses you need to check against the real pages:
+- Exact security cookie lifetime, mid-check expiry, and signed-in search flood thresholds. A guest search reported a wait of a few minutes. Do not deliberately trigger rate limits.
+- An end-to-end guest prompt followed by the user's sign-in and automatic rerun. Guest and member paths were checked separately to preserve the user's active session.
+- Other languages, themes and custom date formats. Dates without a zone are interpreted in the desktop's local timezone. The forum account may use a different zone.
+- File contents, safety, completeness, or ongoing availability. Link recognition is heuristic. An upload can be a patch or an extra, and obscure hosts, encoded links or multiple releases in a single paragraph can be missed. The counts above are post-derived candidates, not unique Steam versions.
 
-- `looksSignedIn()` looks for a `ucp.php?mode=logout` link. That's standard phpBB, but confirm it.
-- `extractUsername()` uses a regex for the old phpBB "Logout [ name ]" markup. It may be wrong for this theme.
-- How long the security token lasts, and whether it ever comes back mid-session. `fetchHtml` re-solves it automatically if it does.
-- The search URL and parameters, forum IDs, post markup, how links are hidden from guests, and search flood limits.
-
-## Your tasks, in order
+## Original implementation brief
 
 1. **Sign in and look around.** Run `npm run dev`, go to Settings and sign in. The window closes by itself once a logout link shows up. Then save real HTML for a search results page, a game topic (page 1 and page 2), and a topic viewed as a guest. Keep them as test fixtures. Don't commit anything that contains your session ID or username.
 2. **Fix sign-in detection** in `client.ts` if the real markup needs it. The sidebar and Settings should show "Signed in as <name>".
@@ -81,7 +85,7 @@ I never signed in, so these are guesses you need to check against the real pages
 - Call `ctx.report('Short stage text', 'optional detail')` before each slow step. The UI shows it as the progress line.
 - Pass `ctx.signal` to every `fetchHtml` call so Cancel works.
 - Be gentle with the forum. Make requests one at a time, cache topic pages for a few minutes (`createCache` in `src/main/services/cache.ts`), and don't fetch more than a topic needs.
-- Keep parsing in pure functions that take an HTML string, so you can test them on saved fixtures without Electron. cheerio is already a dependency. There's no test runner yet; vitest is the easy choice.
+- Run `node --experimental-strip-types --test tests/csrin.test.mjs` on Node 22.6+ to test the pure parsers without Electron. `tests/fixtures/csrin/` contains minimized markup with example names and replacement links. Never store raw signed-in HTML, session IDs or personal data.
 - The UI opens links with `api.openExternal`, which only allows `http`, `https`, `magnet` and `steam` URLs (`isSafeExternal` in `src/main/ipc.ts`). Widen it if file hosts need another scheme.
 - Don't change the shapes in `src/shared/types.ts` without updating the UI that renders them (`AvailabilityPanel.tsx`, `ForumsPage.tsx`). Adding optional fields is fine.
 

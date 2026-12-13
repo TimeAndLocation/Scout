@@ -91,13 +91,18 @@ export function useAuthStatus() {
 
 export function useAuthActions() {
   const qc = useQueryClient()
+  const sessionChanged = (status: AuthStatus): void => {
+    clearAvailabilityCache()
+    qc.setQueryData(['auth'], status)
+    qc.removeQueries({ queryKey: ['forums'], type: 'inactive' })
+  }
   const login = useMutation({
     mutationFn: () => api.auth.openLogin(),
-    onSuccess: (status) => qc.setQueryData(['auth'], status)
+    onSuccess: sessionChanged
   })
   const logout = useMutation({
     mutationFn: () => api.auth.logout(),
-    onSuccess: (status) => qc.setQueryData(['auth'], status)
+    onSuccess: sessionChanged
   })
   const refresh = useMutation({
     mutationFn: () => api.auth.status(true),

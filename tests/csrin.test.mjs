@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { parseSession, parseSearch, parseTopic, topicUrl, searchTitle, titleScore } from '../src/main/availability/csrin/parser.ts'
+
+const fixture = (name) => readFileSync(new URL(`fixtures/csrin/${name}.html`, import.meta.url), 'utf8')
+
+test('login status uses the menu, not copied text in posts', () => {
+  assert.deepEqual(parseSession(fixture('search')), { signedIn: true, username: 'Example & Test' })
+  const guest = parseTopic(fixture('guest') + '<a href="ucp.php?mode=logout">Logout</a>')
+  assert.equal(guest.signedIn, false)
+  assert.equal(guest.loginRequired, true)
+  assert.deepEqual(guest.builds, [])
+})
+
+test('search strips tracking and distinguishes no matches from a cooldown', () => {
+  assert.deepEqual(parseSearch(fixture('search')).topics, [{
+    id: '95852', url: 'https://cs.rin.ru/forum/viewtopic.php?t=95852', title: '[Info] A Short Hike',
+    author: 'Example', forumName: 'Main Forum', replies: 77, views: 14885,
+    lastPostAt: new Date(2026, 11, 3, 4, 14).toISOString()
+  }])
+  assert.equal(parseSearch('<p>No suitable matches were found.</p>').empty, true)
+  assert.match(parseSearch('<p class="gen">Please wait 30 seconds before searching.</p>').error, /30 seconds/)
+  assert.equal(searchTitle('Hollow Knight™: Silksong® - Deluxe Edition'), 'Hollow Knight Silksong')
+  assert.ok(titleScore('[Info] Hollow Knight', 'Hollow Knight') > titleScore('Hollow Knight: Silksong', 'Hollow Knight'))
+  assert.equal(topicUrl('https://example.invalid/forum/viewtopic.php?t=42'), undefined)
+  assert.equal(topicUrl('http://www.cs.rin.ru/forum/viewtopic.php?p=42#p42'), 'https://cs.rin.ru/forum/viewtopic.php?p=42')
+})
+
+test('topic navigation, first-post app ID and no signature uploads', () => {
+  const page = parseTopic(fixture('topic'))
+  assert.equal(page.topic.appId, 1055540)
+  assert.deepEqual(page.offsets, [15, 75])
+  assert.deepEqual(page.builds, [])
+})
+
+test('real post layouts preserve spoilers, ignore quotes and report download size', () => {
+  const { builds } = parseTopic(fixture('replies'), Date.UTC(2026, 11, 3, 1))
+  assert.equal(builds.length, 2)
+  assert.equal(builds[0].label, 'Build 20289045')
+  assert.equal(builds[0].postedAt, '2026-12-03T00:29:00.000Z')
+  assert.equal(builds[0].flavor, 'Clean Steam files')
+  assert.deepEqual(builds[0].links.map(link => [link.label, link.size]), [['gofile.io', '201 MB'], ['1fichier.com', '201 MB']])
+  assert.equal(builds[1].version, '1.11.17')
+  assert.equal(builds[1].links[0].kind, 'filehost')
+  assert.equal(builds[1].sourcePostUrl, 'https://cs.rin.ru/forum/viewtopic.php?p=3373864#p3373864')
+})
+
+test('split builds, deduplicate mirrors, and allow only download schemes', () => {
+  const html = fixture('topic').replace('RAM: 2 GB', `Build ID: 123456<br>
+    <a href="javascript:alert(1)">Download</a><a href="https://example.invalid/file.torrent">Torrent</a>
+    <br>magnet:?xt=urn:btih:0123456789012345678901234567890123456789<br>
+    Build 543210<br>https://pixeldrain.com/u/example<br>https://pixeldrain.com/u/example<br>https://pixeldrain.com/u/other`)
+  const { builds } = parseTopic(html)
+  assert.deepEqual(builds.map(build => build.buildId), ['123456', '543210'])
+  assert.deepEqual(builds[0].links.map(link => link.kind), ['torrent', 'magnet'])
+  assert.deepEqual(builds[1].links.map(link => link.label), ['pixeldrain.com', 'pixeldrain.com 2'])
+})
+
+test('retain host warnings, part numbers and compact hotfix labels', () => {
+  const html = fixture('topic').replace('RAM: 2 GB', `Hotfix #36<br>
+    <a class="postlink link_unsafe_reveal" href="https://example.invalid/hotfix.zip">Download</a><br>
+    <a href="https://example.invalid/hotfix.part1.rar">Part 1/2</a><br>
+    <a href="https://example.invalid/hotfix.part2.rar">Part 2/2</a>`)
+  const [build] = parseTopic(html).builds
+  assert.equal(build.label, 'Hotfix #36')
+  assert.match(build.notes, /unsafe/)
+  assert.deepEqual(build.links.slice(1).map(link => link.note), ['Part 1/2', 'Part 2/2'])
+})
