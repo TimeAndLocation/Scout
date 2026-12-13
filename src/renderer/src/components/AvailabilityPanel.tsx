@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Download,
   ExternalLink,
@@ -61,73 +63,118 @@ function CopyButton({ text }: { text: string }): ReactNode {
   )
 }
 
-function LinkRow({ link }: { link: DownloadLink }): ReactNode {
-  const host = link.host ?? (link.kind === 'magnet' ? '' : hostOf(link.url))
+function useDismiss(open: boolean, close: () => void): React.RefObject<HTMLDivElement | null> {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent): void => {
+      if (!ref.current?.contains(e.target as Node)) close()
+    }
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') close()
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open, close])
+  return ref
+}
+
+/** One click when there is a single link, a mirror picker when there are several. */
+function DownloadMenu({ links, primary }: { links: DownloadLink[]; primary: boolean }): ReactNode {
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  const ref = useDismiss(open, close)
+  const cls = `btn sm download-btn${primary ? ' primary' : ''}`
+
+  if (!links.length) return <span className="build-muted">No links</span>
+
+  if (links.length === 1) {
+    return (
+      <button className={cls} onClick={openExternal(links[0].url)} title={links[0].url}>
+        <Download size={14} />
+        Download
+      </button>
+    )
+  }
+
   return (
-    <li className="link-row">
-      <span className="kind">{KIND_ICON[link.kind]}</span>
-      <span className="name" title={link.url}>
-        {link.label}
-        {link.note && <small>{link.note}</small>}
-      </span>
-      <span className="host">{host}</span>
-      <span className="size num">{link.size}</span>
-      <span className="actions">
-        <CopyButton text={link.url} />
-        <button className="icon-btn" title="Open link" aria-label="Open link" onClick={openExternal(link.url)}>
-          <ExternalLink size={15} />
-        </button>
-      </span>
-    </li>
+    <div className="popover-anchor" ref={ref}>
+      <button className={cls} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Download size={14} />
+        Download
+        <ChevronDown size={13} />
+      </button>
+      {open && (
+        <div className="popover menu" role="menu">
+          {links.map((l) => (
+            <div key={l.url} className="menu-item">
+              <button
+                role="menuitem"
+                className="menu-main"
+                title={l.url}
+                onClick={(e) => {
+                  openExternal(l.url)(e)
+                  close()
+                }}
+              >
+                <span className="kind">{KIND_ICON[l.kind]}</span>
+                <span className="menu-label">
+                  {l.label}
+                  <small>{[l.host ?? (l.kind === 'magnet' ? '' : hostOf(l.url)), l.note].filter(Boolean).join(', ')}</small>
+                </span>
+                {l.size && <span className="menu-size num">{l.size}</span>}
+              </button>
+              <CopyButton text={l.url} />
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
-function BuildRow({ build, compared }: { build: BuildCandidate; compared: boolean }): ReactNode {
+function BuildRow({ build, compared, primary }: { build: BuildCandidate; compared: boolean; primary: boolean }): ReactNode {
+  const [expanded, setExpanded] = useState(false)
   const match = MATCH[build.match?.status ?? 'unknown']
-  const matchLabel = build.match?.status === 'branch' && build.match.branch ? `Branch ${build.match.branch}` : match.label
+  const matchLabel = build.match?.status === 'branch' ? 'Steam branch' : match.label
   const detail = compared && build.match && build.match.status !== 'unknown' ? build.match.detail : undefined
-  const ids = [
-    build.buildId && !build.label.includes(build.buildId) ? `Build ${build.buildId}` : undefined,
-    build.version && !build.label.includes(build.version) ? `Version ${build.version}` : undefined
-  ].filter(Boolean)
+  const size = build.links.find((l) => l.size)?.size
+  const hasDetails = !!(detail || build.notes || build.sourcePostUrl)
 
   return (
-    <li className="build">
-      <div className="build-head">
-        <span className="build-label">{build.label}</span>
-        {compared && <span className={`badge ${match.tone}`}>{matchLabel}</span>}
-        {build.flavor && <span className="badge">{build.flavor}</span>}
-        <span className="build-aside">
+    <li className={`build-row${expanded ? ' expanded' : ''}`}>
+      <div className={`build-line${hasDetails ? ' clickable' : ''}`} onClick={() => hasDetails && setExpanded((v) => !v)}>
+        <span className="build-expand" aria-hidden>
+          {hasDetails && <ChevronRight size={15} />}
+        </span>
+        <span className="build-name" title={build.label}>
+          {build.label}
+        </span>
+        <span>{compared && <span className={`badge ${match.tone}`} title={detail}>{matchLabel}</span>}</span>
+        <span className="build-muted build-type">{build.flavor}</span>
+        <span className="build-muted num build-size">{size}</span>
+        <span className="build-muted build-date">
           {build.postedAt && <time title={formatDate(build.postedAt)}>{formatRelative(build.postedAt)}</time>}
-          {build.sourcePostUrl && (
-            <button
-              className="icon-btn"
-              title="Open the forum post"
-              aria-label="Open the forum post"
-              onClick={openExternal(build.sourcePostUrl)}
-            >
-              <ExternalLink size={14} />
-            </button>
-          )}
+        </span>
+        <span className="build-action" onClick={(e) => e.stopPropagation()}>
+          <DownloadMenu links={build.links} primary={primary} />
         </span>
       </div>
-
-      {(detail || build.notes || ids.length > 0) && (
-        <p className="build-desc">
-          {ids.length > 0 && <span className="num">{ids.join(', ')}. </span>}
-          {detail && <>{detail}. </>}
-          {build.notes}
-        </p>
-      )}
-
-      {build.links.length > 0 ? (
-        <ul className="link-table">
-          {build.links.map((l) => (
-            <LinkRow key={l.url} link={l} />
-          ))}
-        </ul>
-      ) : (
-        <p className="build-desc">No download links in this post.</p>
+      {expanded && (
+        <div className="build-details">
+          {detail && <p>{detail}.</p>}
+          {build.notes && <p>{build.notes}</p>}
+          {build.sourcePostUrl && (
+            <button className="btn ghost sm" onClick={openExternal(build.sourcePostUrl)}>
+              View post
+              <ExternalLink size={12} />
+            </button>
+          )}
+        </div>
       )}
     </li>
   )
@@ -270,11 +317,22 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
       )}
 
       {result?.status === 'found' && (
-        <ul className="build-list">
-          {result.builds.map((b) => (
-            <BuildRow key={b.id} build={b} compared={!!result.buildInfo} />
-          ))}
-        </ul>
+        <div className="build-table">
+          <div className="build-line build-header" aria-hidden>
+            <span />
+            <span>Version</span>
+            <span>{result.buildInfo ? 'Status' : ''}</span>
+            <span className="build-type">Type</span>
+            <span className="build-size">Size</span>
+            <span className="build-date">Posted</span>
+            <span />
+          </div>
+          <ul className="build-list">
+            {result.builds.map((b, i) => (
+              <BuildRow key={b.id} build={b} compared={!!result.buildInfo} primary={i === 0} />
+            ))}
+          </ul>
+        </div>
       )}
 
       {result && result.otherTopics.length > 0 && onCheckTopic && (
