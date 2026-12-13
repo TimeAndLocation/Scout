@@ -104,23 +104,55 @@ export interface FetchedPage {
   url: string
   status: number
   html: string
+  /** Wall-clock ms of the HTTP fetch itself (excludes hidden-window security solve). */
+  fetchMs?: number
+}
+
+interface SecuritySolve {
+  promise: Promise<{ url: string; html: string }>
+  controller: AbortController
+  waiters: number
+}
+
+let activeSolve: SecuritySolve | null = null
+
+function waitAbortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.reject(new AppError('CANCELLED', 'Cancelled'))
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(new AppError('CANCELLED', 'Cancelled'))
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(err)
+      }
+    )
+  })
 }
 
 /**
  * GET a forum page with the user's cookies. Tries a plain session fetch first
- * (fast), and falls back to a hidden window to pass the security check, then
- * retries once.
+ * (fast), and falls back to a hidden window to pass the security check.
+ * Concurrent callers share a single hidden-window solve and avoid refetching
+ * the URL that the hidden window already rendered.
  */
 export async function fetchHtml(url: string, signal?: AbortSignal): Promise<FetchedPage> {
   const ses = csrinSession()
   const attempt = async (): Promise<FetchedPage> => {
+    const started = performance.now()
     try {
       const res = await ses.fetch(url, {
-        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(25_000)]) : AbortSignal.timeout(25_000),
         credentials: 'include',
         headers: { 'Accept-Language': 'en-US,en;q=0.9' }
       })
-      return { url: res.url || url, status: res.status, html: await res.text() }
+      const html = await res.text()
+      return { url: res.url || url, status: res.status, html, fetchMs: performance.now() - started }
     } catch (err) {
       if (signal?.aborted) throw new AppError('CANCELLED', 'Cancelled')
       throw new AppError('NETWORK', `Could not reach cs.rin.ru: ${(err as Error).message}`)
@@ -129,19 +161,56 @@ export async function fetchHtml(url: string, signal?: AbortSignal): Promise<Fetc
 
   let page = await attempt()
   if (!isSecurityCheck(page.html)) {
-    debug(`fetch ok ${page.status} ${url}`)
+    debug(`fetch ok ${page.status} ${Math.round(page.fetchMs ?? 0)}ms ${url}`)
     return page
   }
+
+  // Another concurrent request is already solving the security check: wait for it, then retry plain fetch.
+  if (activeSolve) {
+    const solve = activeSolve
+    solve.waiters++
+    try {
+      await waitAbortable(solve.promise, signal)
+    } catch (err) {
+      if (signal?.aborted) {
+        if (--solve.waiters === 0) solve.controller.abort()
+        throw new AppError('CANCELLED', 'Cancelled')
+      }
+      // If the leading solve failed with a non-abort error, let this caller retry below.
+    } finally {
+      if (!signal?.aborted) solve.waiters = Math.max(0, solve.waiters - 1)
+    }
+    page = await attempt()
+    if (!isSecurityCheck(page.html)) {
+      debug(`fetch ok after shared solve ${page.status} ${Math.round(page.fetchMs ?? 0)}ms ${url}`)
+      return page
+    }
+  }
+
   debug(`security check on ${url}, solving in hidden window`)
-  const rendered = await renderHtml(url, signal)
-  page = await attempt()
-  if (!isSecurityCheck(page.html)) {
-    debug(`fetch ok after solve ${page.status} ${url}`)
-    return page
+  const controller = new AbortController()
+  const solve: SecuritySolve = {
+    controller,
+    waiters: 1,
+    promise: renderHtml(url, controller.signal)
   }
-  // The token did not stick for plain fetches; use the rendered DOM instead.
-  debug(`fetch still blocked, using rendered DOM for ${url}`)
-  return { url: rendered.url, status: 200, html: rendered.html }
+  activeSolve = solve
+  void solve.promise.finally(() => {
+    if (activeSolve === solve) activeSolve = null
+  })
+
+  try {
+    const rendered = await waitAbortable(solve.promise, signal)
+    debug(`rendered after security solve ${url}`)
+    // Return the already-loaded DOM directly instead of burning a second HTTP request on the same URL.
+    return { url: rendered.url, status: 200, html: rendered.html }
+  } catch (err) {
+    if (signal?.aborted) {
+      if (--solve.waiters === 0) solve.controller.abort()
+      throw new AppError('CANCELLED', 'Cancelled')
+    }
+    throw err
+  }
 }
 
 /** Set SCOUT_DEBUG_CSRIN=1 to log which path each request took. */
@@ -156,13 +225,24 @@ function debug(msg: string): void {
 let authStatus: AuthStatus = { state: 'unknown' }
 let authCheck: Promise<AuthStatus> | null = null
 let sessionVersion = 0
+const sessionListeners = new Set<() => void>()
+
+function bumpSession(): void {
+  sessionVersion++
+  for (const listener of sessionListeners) listener()
+}
+
+export function onSessionChange(listener: () => void): () => void {
+  sessionListeners.add(listener)
+  return () => sessionListeners.delete(listener)
+}
 
 export function currentSession(): number {
   return sessionVersion
 }
 
 export function signedOut(explicit = false): AuthStatus {
-  if (explicit || authStatus.state === 'signed-in') sessionVersion++
+  if (explicit || authStatus.state === 'signed-in') bumpSession()
   authStatus = { state: 'signed-out', checkedAt: Date.now() }
   return authStatus
 }
@@ -231,7 +311,7 @@ export function openLoginWindow(parent?: BrowserWindow): Promise<AuthStatus> {
     })
 
     win.on('closed', () => {
-      sessionVersion++
+      bumpSession()
       authStatus = { state: 'unknown' }
       void getAuthStatus(true).then(resolve)
     })

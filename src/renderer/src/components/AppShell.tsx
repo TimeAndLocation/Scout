@@ -4,7 +4,9 @@ import {
   ArrowLeft,
   ArrowRight,
   Download,
+  Globe,
   LayoutGrid,
+  Library,
   MessagesSquare,
   Moon,
   Radar,
@@ -18,6 +20,8 @@ import { api } from '@renderer/lib/api'
 import { useSettings } from '@renderer/lib/settings'
 import { useAuthStatus } from '@renderer/lib/useAvailability'
 import { isActive, useDownloads } from '@renderer/lib/downloads'
+import { useBrowserState } from '@renderer/lib/browser'
+import { useLibrary } from '@renderer/lib/library'
 
 const scrollPositions = new Map<string, number>()
 
@@ -92,10 +96,22 @@ function AccountChip(): ReactNode {
 export function AppShell(): ReactNode {
   const contentRef = useRef<HTMLElement>(null)
   const navigate = useNavigate()
-  useLocation() // re-render on navigation so the Back button state updates
+  const location = useLocation()
   const { resolvedTheme, update } = useSettings()
   const activeDownloads = useDownloads().filter(isActive).length
+  const runningGames = useLibrary().filter((game) => game.running).length
+  const browser = useBrowserState()
+  const lastFocusCount = useRef(browser.focusCount)
   useScrollRestoration(contentRef)
+
+  useEffect(() => {
+    if (browser.open && browser.focusCount > lastFocusCount.current) {
+      lastFocusCount.current = browser.focusCount
+      if (location.pathname !== '/browser') navigate('/browser')
+    } else if (!browser.open) {
+      lastFocusCount.current = browser.focusCount
+    }
+  }, [browser.open, browser.focusCount, location.pathname, navigate])
 
   useEffect(() => {
     document.documentElement.dataset.platform = api.platform
@@ -129,6 +145,11 @@ export function AppShell(): ReactNode {
             <LayoutGrid size={17} />
             <span>Store</span>
           </NavLink>
+          <NavLink to="/library" className="nav-link">
+            <Library size={17} />
+            <span>Library</span>
+            {runningGames > 0 && <span className="chip-count nav-count running" title="Running">{runningGames}</span>}
+          </NavLink>
           <NavLink to="/forums" className="nav-link">
             <MessagesSquare size={17} />
             <span>Forum search</span>
@@ -138,6 +159,12 @@ export function AppShell(): ReactNode {
             <span>Downloads</span>
             {activeDownloads > 0 && <span className="chip-count nav-count">{activeDownloads}</span>}
           </NavLink>
+          {browser.open && (
+            <NavLink to="/browser" className="nav-link">
+              <Globe size={17} />
+              <span>Browser</span>
+            </NavLink>
+          )}
           <NavLink to="/settings" className="nav-link">
             <Settings size={17} />
             <span>Settings</span>

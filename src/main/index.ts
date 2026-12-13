@@ -1,7 +1,8 @@
 import { app, BrowserWindow, nativeTheme, shell } from 'electron'
 import { join } from 'node:path'
 import { registerIpc } from './ipc'
-import { loadDownloads } from './downloads/manager'
+import { listDownloads, loadDownloads } from './downloads/manager'
+import { loadLibrary } from './library/store'
 import { configureEncryptedDns, disableQuic } from './services/dns'
 import { getSettings, loadSettings, onSettingsChange } from './services/settings'
 
@@ -83,6 +84,7 @@ app.whenReady().then(() => {
   void configureEncryptedDns()
   loadSettings()
   loadDownloads()
+  loadLibrary(listDownloads())
   registerIpc()
   onSettingsChange((next, prev) => {
     if (next.theme !== prev.theme) applyTheme()

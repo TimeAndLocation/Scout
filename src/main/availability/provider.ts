@@ -7,7 +7,9 @@ import type { AvailabilityResult, ForumTopic } from '@shared/types'
  */
 export interface ProviderContext {
   signal: AbortSignal
-  report(stage: string, detail?: string): void
+  report(stage: string, detail?: string, progress?: number): void
+  /** Stream an intermediate result during long multi-page scans so latest builds appear immediately. */
+  emitPartial?(result: ProviderResult, stage: string, detail?: string, progress?: number): void
 }
 
 /**
@@ -19,6 +21,8 @@ export type ProviderResult = Omit<AvailabilityResult, 'provider' | 'mock' | 'che
 export interface GameRef {
   appId: number
   name: string
+  /** Maximum topic pages to scan (page 1 plus newest pages). Omit for a full scan. */
+  maxPages?: number
 }
 
 export interface TopicRef {
@@ -27,6 +31,8 @@ export interface TopicRef {
   title?: string
   /** Known when the topic was opened from a game page or links a store page. */
   appId?: number
+  /** Maximum topic pages to scan (page 1 plus newest pages). Omit for a full scan. */
+  maxPages?: number
 }
 
 export interface AvailabilityProvider {

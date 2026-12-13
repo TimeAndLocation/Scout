@@ -5,6 +5,7 @@ import { mocha } from './mocha'
 import { multiup } from './multiup'
 import { origrid } from './origrid'
 import { pixeldrain } from './pixeldrain'
+import { privatebin } from './privatebin'
 import { ResolveError, type HostResolver, type LinkedFile, type ResolvedFile, type ResolveContext } from './types'
 import { vikingfile } from './vikingfile'
 
@@ -12,7 +13,7 @@ import { vikingfile } from './vikingfile'
 // resolveSource() turns one download part into one file, following nested
 // links (a multiup mirror, a filecrypt row) and trying alternatives in order.
 
-const RESOLVERS: Record<HostId, HostResolver> = { pixeldrain, gofile, multiup, filecrypt, vikingfile, mocha, origrid }
+const RESOLVERS: Record<HostId, HostResolver> = { pixeldrain, gofile, multiup, filecrypt, privatebin, vikingfile, mocha, origrid }
 
 export { ResolveError } from './types'
 export type { ResolvedFile, LinkedFile } from './types'

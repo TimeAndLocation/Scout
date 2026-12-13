@@ -4,12 +4,17 @@ import type {
   AvailabilityResult,
   BrowsePage,
   BrowseQuery,
+  BrowserBounds,
   DownloadEntry,
   DownloadRequest,
   EmulatorRelease,
   EmulatorStatus,
   ForumTopic,
   GameDetails,
+  GameExecutable,
+  GameNewsPage,
+  InAppBrowserState,
+  LibraryGame,
   ReviewSort,
   ReviewsPage,
   Settings,
@@ -25,6 +30,7 @@ export const IPC = {
   steamTags: 'steam:tags',
   steamBuildInfo: 'steam:build-info',
   steamReviews: 'steam:reviews',
+  steamNews: 'steam:news',
 
   availabilityCheckGame: 'availability:check-game',
   availabilityCheckTopic: 'availability:check-topic',
@@ -41,6 +47,7 @@ export const IPC = {
 
   downloadsList: 'downloads:list',
   downloadsStart: 'downloads:start',
+  downloadsOpenBrowser: 'downloads:open-browser',
   downloadsCancel: 'downloads:cancel',
   downloadsPause: 'downloads:pause',
   downloadsResume: 'downloads:resume',
@@ -50,6 +57,30 @@ export const IPC = {
   downloadsRestoreEmulator: 'downloads:restore-emulator',
   downloadsChooseFolder: 'downloads:choose-folder',
   downloadsChanged: 'downloads:changed',
+
+  browserState: 'browser:state',
+  browserChanged: 'browser:changed',
+  browserSetBounds: 'browser:set-bounds',
+  browserSetVisible: 'browser:set-visible',
+  browserNavigate: 'browser:navigate',
+  browserOpenExternal: 'browser:open-external',
+  browserDownloadCurrent: 'browser:download-current',
+  browserDismissPopup: 'browser:dismiss-popup',
+  browserSetAdblock: 'browser:set-adblock',
+  browserClose: 'browser:close',
+
+  libraryList: 'library:list',
+  libraryChanged: 'library:changed',
+  libraryLaunch: 'library:launch',
+  libraryStop: 'library:stop',
+  libraryFavorite: 'library:favorite',
+  libraryRemove: 'library:remove',
+  libraryReveal: 'library:reveal',
+  libraryExecutables: 'library:executables',
+  librarySetExecutable: 'library:set-executable',
+  libraryBrowseExecutable: 'library:browse-executable',
+  libraryAddFolder: 'library:add-folder',
+  libraryRefresh: 'library:refresh',
 
   torrentClients: 'torrent:clients',
   torrentOpen: 'torrent:open',
@@ -92,10 +123,12 @@ export interface AppApi {
     tags(): Promise<SteamTag[]>
     buildInfo(appId: number): Promise<SteamBuildInfo>
     reviews(appId: number, sort: ReviewSort, cursor?: string | null): Promise<ReviewsPage>
+    /** Announcements and updates, as the Steam library lists them. */
+    news(appId: number, offset?: number): Promise<GameNewsPage>
   }
   availability: {
-    checkGame(requestId: string, game: { appId: number; name: string }): Promise<AvailabilityResult>
-    checkTopic(requestId: string, topic: { url: string; title?: string; appId?: number }): Promise<AvailabilityResult>
+    checkGame(requestId: string, game: { appId: number; name: string; maxPages?: number }): Promise<AvailabilityResult>
+    checkTopic(requestId: string, topic: { url: string; title?: string; appId?: number; maxPages?: number }): Promise<AvailabilityResult>
     searchForums(query: string): Promise<ForumTopic[]>
     cancel(requestId: string): Promise<void>
     /** Subscribe to progress events. Returns an unsubscribe function. */
@@ -114,6 +147,8 @@ export interface AppApi {
     list(): Promise<DownloadEntry[]>
     /** Starts a direct download. Resolves with the new entry, or a 'browser' entry when the link was a web page. */
     start(request: DownloadRequest): Promise<DownloadEntry>
+    /** Opens a download link in Scout's contained in-app browser so downloads started there are tracked. */
+    openBrowser(request: DownloadRequest): Promise<InAppBrowserState>
     /** Stops the download and deletes its partial file and finished parts. */
     cancel(id: string): Promise<void>
     /** Stops the download and keeps the partial file. */
@@ -129,6 +164,42 @@ export interface AppApi {
     chooseFolder(): Promise<string | undefined>
     /** Subscribe to list changes. Returns an unsubscribe function. */
     onChanged(listener: (entries: DownloadEntry[]) => void): () => void
+  }
+  browser: {
+    state(): Promise<InAppBrowserState>
+    setBounds(bounds: BrowserBounds): Promise<void>
+    setVisible(visible: boolean): Promise<void>
+    navigate(action: 'back' | 'forward' | 'reload' | 'stop' | { url: string }): Promise<void>
+    openExternal(): Promise<void>
+    /** Starts a direct Scout download for the current URL when it is on a supported host. */
+    downloadCurrent(): Promise<DownloadEntry>
+    dismissPopup(): Promise<void>
+    setAdblock(enabled: boolean): Promise<void>
+    close(): Promise<void>
+    onChanged(listener: (state: InAppBrowserState) => void): () => void
+  }
+  library: {
+    list(): Promise<LibraryGame[]>
+    /** Starts the game's executable from its folder. */
+    launch(id: string): Promise<void>
+    /** Stops the game process Scout started. */
+    stop(id: string): Promise<void>
+    setFavorite(id: string, favorite: boolean): Promise<LibraryGame>
+    /** Removes the game. `deleteFiles` moves its folder to the Recycle Bin. */
+    remove(id: string, deleteFiles: boolean): Promise<void>
+    /** Shows the game folder in Explorer. */
+    reveal(id: string): Promise<void>
+    /** Every .exe in the game folder, best first. */
+    executables(id: string): Promise<GameExecutable[]>
+    setExecutable(id: string, path: string): Promise<LibraryGame>
+    /** Shows a file picker in the game folder. Resolves with undefined when cancelled. */
+    browseExecutable(id: string): Promise<LibraryGame | undefined>
+    /** Shows a folder picker and adds the folder as a game. */
+    addFolder(): Promise<LibraryGame | undefined>
+    /** Fetches artwork for every game again. */
+    refresh(): Promise<LibraryGame[]>
+    /** Subscribe to library changes. Returns an unsubscribe function. */
+    onChanged(listener: (games: LibraryGame[]) => void): () => void
   }
   torrent: {
     clients(refresh?: boolean): Promise<TorrentClient[]>

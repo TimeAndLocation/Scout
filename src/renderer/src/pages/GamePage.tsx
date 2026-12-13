@@ -1,13 +1,13 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useLocation, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, ChevronRight, ExternalLink, PackageSearch } from 'lucide-react'
-import type { ForumTopic, GameDetails, GameSummary } from '@shared/types'
+import { AlertTriangle, ChevronRight, ExternalLink } from 'lucide-react'
+import { DEFAULT_SCAN_DEPTH, type ForumTopic, type GameDetails, type GameSummary, type ScanDepth } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { decodeEntities, formatNumber } from '@renderer/lib/format'
 import { useSettings } from '@renderer/lib/settings'
 import { useAvailabilityCheck } from '@renderer/lib/useAvailability'
-import { AvailabilityPanel } from '@renderer/components/AvailabilityPanel'
+import { AvailabilityPanel, CheckAvailabilityButton, scanDepthToMaxPages } from '@renderer/components/AvailabilityPanel'
 import { ReviewsDrawer } from '@renderer/components/ReviewsDrawer'
 import { ScreenshotGallery } from '@renderer/components/ScreenshotGallery'
 import { SteamHtml } from '@renderer/components/SteamHtml'
@@ -48,6 +48,8 @@ export function GamePage(): ReactNode {
   })
 
   const check = useAvailabilityCheck(`game:${appId}`)
+  const [scanDepth, setScanDepth] = useState<ScanDepth>(DEFAULT_SCAN_DEPTH)
+  useEffect(() => setScanDepth(DEFAULT_SCAN_DEPTH), [appId])
   // The drawer lives in the URL so Back closes it.
   const [params, setParams] = useSearchParams()
   const reviewsOpen = params.get('reviews') === '1'
@@ -56,9 +58,12 @@ export function GamePage(): ReactNode {
   const d = details.data
   const name = d?.name ?? summary?.name ?? ''
 
-  const runGame = (): void => void check.run((id) => api.availability.checkGame(id, { appId, name }))
+  const runGame = (depth: ScanDepth = scanDepth): void => {
+    setScanDepth(depth)
+    void check.run((id) => api.availability.checkGame(id, { appId, name, maxPages: scanDepthToMaxPages(depth) }))
+  }
   const runTopic = (t: ForumTopic): void =>
-    void check.run((id) => api.availability.checkTopic(id, { url: t.url, title: t.title, appId }))
+    void check.run((id) => api.availability.checkTopic(id, { url: t.url, title: t.title, appId, maxPages: scanDepthToMaxPages(scanDepth) }))
 
   if (details.isError) {
     const err = errorInfo(details.error)
@@ -111,10 +116,14 @@ export function GamePage(): ReactNode {
         </div>
 
         <div className="action-bar">
-          <button className="btn primary lg" onClick={runGame} disabled={running || !name}>
-            <PackageSearch size={17} />
-            {running ? 'Checking…' : check.state.status === 'done' ? 'Check again' : 'Check availability'}
-          </button>
+          <CheckAvailabilityButton
+            size="lg"
+            label={check.state.status === 'done' ? 'Check again' : 'Check availability'}
+            running={running}
+            disabled={!name}
+            depth={scanDepth}
+            onCheck={runGame}
+          />
           <button className="btn lg ghost" onClick={() => void api.openExternal(`https://store.steampowered.com/app/${appId}/`)}>
             Steam page
             <ExternalLink size={14} />
@@ -142,7 +151,7 @@ export function GamePage(): ReactNode {
 
         <AvailabilityPanel
           state={check.state}
-          onRun={runGame}
+          onRun={() => runGame()}
           onCancel={check.cancel}
           onCheckTopic={runTopic}
           searchHint={name}

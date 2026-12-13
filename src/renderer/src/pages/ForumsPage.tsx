@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ExternalLink, Link2, LogIn, MessagesSquare, PackageSearch, Search, SearchX } from 'lucide-react'
-import type { ForumTopic } from '@shared/types'
+import { DEFAULT_SCAN_DEPTH, type ForumTopic, type ScanDepth } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { formatCompact, formatRelative } from '@renderer/lib/format'
 import { useAuthActions, useAvailabilityCheck } from '@renderer/lib/useAvailability'
-import { AvailabilityPanel } from '@renderer/components/AvailabilityPanel'
+import { AvailabilityPanel, CheckAvailabilityButton, scanDepthToMaxPages } from '@renderer/components/AvailabilityPanel'
 import { Spinner, StatePanel } from '@renderer/components/ui'
 
 const TOPIC_URL = /^https?:\/\/(www\.)?cs\.rin\.ru\/forum\/viewtopic\.php\?\S+$/i
@@ -19,8 +19,11 @@ function topicFromUrl(url: string): ForumTopic {
 
 function TopicDetail({ topic }: { topic: ForumTopic }): ReactNode {
   const check = useAvailabilityCheck(`topic:${topic.url}`)
-  const run = (): void =>
-    void check.run((id) => api.availability.checkTopic(id, { url: topic.url, title: topic.title, appId: topic.appId }))
+  const [scanDepth, setScanDepth] = useState<ScanDepth>(DEFAULT_SCAN_DEPTH)
+  const run = (depth: ScanDepth = scanDepth): void => {
+    setScanDepth(depth)
+    void check.run((id) => api.availability.checkTopic(id, { url: topic.url, title: topic.title, appId: topic.appId, maxPages: scanDepthToMaxPages(depth) }))
+  }
   const running = check.state.status === 'running'
 
   return (
@@ -35,17 +38,19 @@ function TopicDetail({ topic }: { topic: ForumTopic }): ReactNode {
           {topic.lastPostAt && <span>Last post {formatRelative(topic.lastPostAt)}</span>}
         </div>
         <div className="actions">
-          <button className="btn primary" onClick={run} disabled={running}>
-            <PackageSearch size={16} />
-            {running ? 'Checking…' : check.state.status === 'done' ? 'Check again' : 'Check this topic'}
-          </button>
+          <CheckAvailabilityButton
+            label={check.state.status === 'done' ? 'Check again' : 'Check this topic'}
+            running={running}
+            depth={scanDepth}
+            onCheck={run}
+          />
           <button className="btn ghost" onClick={() => void api.openExternal(topic.url)}>
             Open on cs.rin.ru
             <ExternalLink size={13} />
           </button>
         </div>
       </div>
-      <AvailabilityPanel state={check.state} onRun={run} onCancel={check.cancel} />
+      <AvailabilityPanel state={check.state} onRun={() => run()} onCancel={check.cancel} />
     </div>
   )
 }

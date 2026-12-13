@@ -1,13 +1,14 @@
 // File hosts Scout can turn into real downloads. Pure URL matching, shared by
 // the renderer (to label the Download menu) and the main-process resolvers.
 
-export type HostId = 'pixeldrain' | 'gofile' | 'multiup' | 'filecrypt' | 'vikingfile' | 'mocha' | 'origrid'
+export type HostId = 'pixeldrain' | 'gofile' | 'multiup' | 'filecrypt' | 'privatebin' | 'vikingfile' | 'mocha' | 'origrid'
 
 export const HOST_NAMES: Record<HostId, string> = {
   pixeldrain: 'pixeldrain',
   gofile: 'gofile',
   multiup: 'multiup',
   filecrypt: 'filecrypt',
+  privatebin: 'privatebin',
   vikingfile: 'vikingfile',
   mocha: 'mocha',
   origrid: 'origrid'
@@ -69,6 +70,19 @@ export function filecryptContainer(raw: string | URL): string | undefined {
   return url.pathname.match(/^\/Container\/([A-Z0-9]{6,20})\.html$/i)?.[1]
 }
 
+const PRIVATEBIN_HOST = /^(?:www\.)?(?:privatebin\.[a-z0-9.-]+|[a-z0-9-]+\.rinuploads\.org|bin\.disroot\.org)$/i
+
+/** PrivateBin paste (`/?<16-hex>#<key>`) on cs.rin.ru's rinuploads or another PrivateBin host. */
+export function privatebinTarget(raw: string | URL): { host: string; id: string } | undefined {
+  const url = parse(raw)
+  if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password) return
+  if (!PRIVATEBIN_HOST.test(url.hostname)) return
+  if (url.pathname !== '/' && !/^\/(?:index\.php|privatebin\/?)$/i.test(url.pathname)) return
+  const id = url.search.match(/^\?([0-9a-f]{16})$/i)?.[1]
+  if (!id || !/^#[A-Za-z0-9+/=_-]{20,128}$/.test(url.hash)) return
+  return { host: url.hostname, id: id.toLowerCase() }
+}
+
 /** vikingfile id from `/f/<id>`. The `#name` fragment is ignored. */
 export function vikingfileId(raw: string | URL): string | undefined {
   const url = parse(raw)
@@ -98,6 +112,7 @@ export function supportedHost(raw: string | URL): HostId | undefined {
   if (gofileCode(url)) return 'gofile'
   if (multiupTarget(url)) return 'multiup'
   if (filecryptContainer(url)) return 'filecrypt'
+  if (privatebinTarget(url)) return 'privatebin'
   if (vikingfileId(url)) return 'vikingfile'
   if (mochaToken(url)) return 'mocha'
   if (origridId(url)) return 'origrid'

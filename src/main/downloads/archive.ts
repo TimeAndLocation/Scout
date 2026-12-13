@@ -1,23 +1,29 @@
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { lstat, mkdir, readdir, rm } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import { path7za } from '7zip-bin'
-import { parseRegQuery } from './torrentDetect'
-import { DEFAULT_PASSWORD } from '@shared/downloads'
-import { checkedFolder, inside, validateListing } from './safety'
+import { parseRegQuery } from './torrentDetect.ts'
+import { DEFAULT_PASSWORD } from '../../shared/downloads.ts'
+import { checkedFolder, inside, validateListing, validateUnrarListing } from './safety.ts'
 
 const execFileAsync = promisify(execFile)
 
-/** Thrown for a RAR archive when 7-Zip is not installed. The archive stays where it is. */
+/** Thrown for a RAR archive when neither 7-Zip nor WinRAR is installed. The archive stays where it is. */
 export class NeedsSevenZip extends Error {
   constructor() {
-    super('Install 7-Zip (7-zip.org) to extract RAR archives. The download is saved in your download folder.')
+    super('Install 7-Zip (7-zip.org) or WinRAR to extract RAR archives. The download is saved in your download folder.')
   }
 }
 
+export interface ArchiveExtractor {
+  kind: '7zip' | 'unrar'
+  exe: string
+}
+
 let installed: Promise<string | undefined> | undefined
+let installedRar: Promise<string | undefined> | undefined
 
 /** An installed 7-Zip: the usual folders first, then the path its installer writes to the registry. */
 export function installedSevenZip(refresh = false): Promise<string | undefined> {
@@ -45,6 +51,56 @@ export function installedSevenZip(refresh = false): Promise<string | undefined> 
   return installed
 }
 
+function winRarConsoleIn(folder: string): string | undefined {
+  for (const name of ['UnRAR.exe', 'Rar.exe']) {
+    const exe = join(folder, name)
+    if (isAbsolute(exe) && existsSync(exe)) return exe
+  }
+  return undefined
+}
+
+/** An installed WinRAR console extractor (`UnRAR.exe` or `Rar.exe`): usual folders first, then the registry. */
+export function installedWinRar(refresh = false): Promise<string | undefined> {
+  if (installedRar && !refresh) return installedRar
+  installedRar = (async () => {
+    const roots = [
+      process.env['ProgramFiles'],
+      process.env['ProgramW6432'],
+      process.env['ProgramFiles(x86)'],
+      'C:\\Program Files',
+      'C:\\Program Files (x86)'
+    ]
+    for (const root of roots) {
+      const exe = root && winRarConsoleIn(join(root, 'WinRAR'))
+      if (exe) return exe
+    }
+    for (const key of [
+      'HKLM\\SOFTWARE\\WinRAR',
+      'HKCU\\SOFTWARE\\WinRAR',
+      'HKLM\\SOFTWARE\\WOW6432Node\\WinRAR',
+      'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\WinRAR.exe',
+      'HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\WinRAR.exe'
+    ]) {
+      try {
+        const { stdout } = await execFileAsync('reg.exe', ['query', key], { windowsHide: true, timeout: 5000 })
+        for (const value of parseRegQuery(stdout)) {
+          const folder = /^Path$/i.test(value.name)
+            ? value.data
+            : /^(?:exe64|exe32|\(Default\))$/i.test(value.name)
+              ? dirname(value.data)
+              : undefined
+          const exe = folder && winRarConsoleIn(folder)
+          if (exe) return exe
+        }
+      } catch {
+        /* key not present */
+      }
+    }
+    return undefined
+  })()
+  return installedRar
+}
+
 /** The bundled 7-Zip standalone build (7z and zip, no RAR). Unpacked from the asar in packaged builds. */
 export function bundledSevenZip(): string {
   const exe = path7za.replace(/app\.asar([\\/])/, 'app.asar.unpacked$1')
@@ -52,14 +108,22 @@ export function bundledSevenZip(): string {
   return exe
 }
 
-export async function sevenZipFor(archive: string): Promise<string> {
+export async function extractorFor(archive: string): Promise<ArchiveExtractor> {
   const exe = await installedSevenZip()
-  if (exe) return exe
-  if (/\.rar$/i.test(archive)) throw new NeedsSevenZip()
-  return bundledSevenZip()
+  if (exe) return { kind: '7zip', exe }
+  if (/\.rar$/i.test(archive)) {
+    const unrar = await installedWinRar()
+    if (unrar) return { kind: 'unrar', exe: unrar }
+    throw new NeedsSevenZip()
+  }
+  return { kind: '7zip', exe: bundledSevenZip() }
 }
 
-/** A 7-Zip failure. `wrongPassword` means another password may work. */
+export async function sevenZipFor(archive: string): Promise<string> {
+  return (await extractorFor(archive)).exe
+}
+
+/** An archive extractor failure. `wrongPassword` means another password may work. */
 export class SevenZipError extends Error {
   wrongPassword: boolean
   constructor(message: string, wrongPassword = false) {
@@ -75,15 +139,16 @@ interface RunOptions {
   keep?: number
 }
 
-/** Runs 7-Zip without a shell and with stdin closed, so a password prompt fails instead of hanging. */
+/** Runs an extractor without a shell and with stdin closed, so a password prompt fails instead of hanging. */
 function run(exe: string, args: string[], options: RunOptions): Promise<string> {
   return new Promise((resolve, reject) => {
     options.signal.throwIfAborted()
     const child = spawn(exe, args, { windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'], signal: options.signal })
     let stdout = ''
     let stderr = ''
+    const limit = options.keep ?? 8192
     child.stdout.setEncoding('utf8').on('data', (text: string) => {
-      if (options.keep && stdout.length < options.keep) stdout += text
+      if (stdout.length < limit) stdout += text
       options.onOutput?.(text)
     })
     child.stderr.setEncoding('utf8').on('data', (text: string) => {
@@ -95,24 +160,41 @@ function run(exe: string, args: string[], options: RunOptions): Promise<string> 
       if (code === 0) return resolve(stdout)
       if (options.keep && stdout.length >= options.keep) return reject(new Error('The archive listing is too large.'))
       const output = stderr || stdout
-      reject(new SevenZipError(friendly(output), /wrong password|can ?not open encrypted archive/i.test(output)))
+      const wrongPassword = code === 11 || /wrong password|incorrect password|can ?not open encrypted archive/i.test(output)
+      reject(new SevenZipError(friendly(output, wrongPassword), wrongPassword))
     })
   })
 }
 
-function friendly(output: string): string {
-  if (/wrong password|can not open encrypted archive/i.test(output)) return 'The archive needs a password Scout does not know. Extract it yourself with the password from the post.'
-  if (/not enough space|disk is full/i.test(output)) return 'Not enough disk space to extract the archive.'
-  if (/missing volume|unexpected end|can ?not open the file as archive|headers error|data error|crc failed/i.test(output)) {
+function friendly(output: string, wrongPassword = false): string {
+  if (wrongPassword || /wrong password|incorrect password|can ?not open encrypted archive/i.test(output)) {
+    return 'The archive needs a password Scout does not know. Extract it yourself with the password from the post.'
+  }
+  if (/not enough (?:disk )?space|disk is full/i.test(output)) return 'Not enough disk space to extract the archive.'
+  if (/missing volume|cannot find volume|unexpected end|can ?not open the file as archive|is not rar archive|headers error|data error|crc failed|checksum error|corrupt/i.test(output)) {
     return 'The archive is incomplete or damaged. Check that every part downloaded.'
   }
-  if (/unsupported/i.test(output)) return 'This archive type needs the full 7-Zip. Install it from 7-zip.org.'
-  return '7-Zip could not extract the archive.'
+  if (/unsupported/i.test(output)) return 'This archive type needs the full 7-Zip or WinRAR.'
+  return 'Could not extract the archive.'
 }
 
 /** Lists the archive and refuses unsafe names before anything is written. */
-export async function listArchive(exe: string, archive: string, password: string, signal: AbortSignal): Promise<{ paths: string[]; encrypted: boolean }> {
-  const output = await run(exe, ['l', '-ba', '-slt', '-sccUTF-8', `-p${password}`, '--', archive], { signal, keep: 64 * 1024 * 1024 })
+export async function listArchive(
+  extractor: ArchiveExtractor | string,
+  archive: string,
+  password: string,
+  signal: AbortSignal
+): Promise<{ paths: string[]; encrypted: boolean }> {
+  const target: ArchiveExtractor = typeof extractor === 'string' ? { kind: '7zip', exe: extractor } : extractor
+  if (target.kind === 'unrar') {
+    const pw = password ? `-p${password}` : '-p-'
+    const output = await run(target.exe, ['lta', '-v', '-cfg-', '-c-', '-scfr', pw, '--', archive], { signal, keep: 64 * 1024 * 1024 })
+    return {
+      paths: validateUnrarListing(output),
+      encrypted: /^\s*Flags:\s*.*\bencrypted\b/m.test(output) || /^Details:.*\bencrypted\b/im.test(output)
+    }
+  }
+  const output = await run(target.exe, ['l', '-ba', '-slt', '-sccUTF-8', `-p${password}`, '--', archive], { signal, keep: 64 * 1024 * 1024 })
   return { paths: validateListing(output), encrypted: /^Encrypted = \+/m.test(output) }
 }
 
@@ -132,13 +214,16 @@ async function emptyFolder(folder: string): Promise<void> {
  * that opened it, or undefined when the archive is not encrypted.
  */
 export async function extract(archive: string, folder: string, options: ExtractOptions): Promise<string | undefined> {
-  const exe = await sevenZipFor(archive)
+  const extractor = await extractorFor(archive)
   const passwords = options.passwords.length ? options.passwords : [DEFAULT_PASSWORD]
   for (const password of passwords) {
     try {
-      const { encrypted } = await listArchive(exe, archive, password, options.signal)
+      const { encrypted } = await listArchive(extractor, archive, password, options.signal)
       await checkedFolder(folder)
-      await run(exe, ['x', '-aoa', '-y', '-bso0', '-bsp1', '-sccUTF-8', `-p${password}`, `-o${folder}`, '--', archive], {
+      const args = extractor.kind === 'unrar'
+        ? ['x', '-cfg-', '-c-', '-y', '-o+', '-scfr', password ? `-p${password}` : '-p-', `-op${folder}`, '--', archive]
+        : ['x', '-aoa', '-y', '-bso0', '-bsp1', '-sccUTF-8', `-p${password}`, `-o${folder}`, '--', archive]
+      await run(extractor.exe, args, {
         signal: options.signal,
         onOutput: (text) => {
           const percent = text.match(/(\d{1,3})%(?!.*\d%)/s)?.[1]

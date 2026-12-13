@@ -83,11 +83,44 @@ test('prefer known history, unmarked mirrors, full builds and then recency', () 
 test('patch keywords, decimal comma sizes and unversioned files are handled without discarding links', () => {
   const topic = readFileSync(new URL('fixtures/csrin/topic.html', import.meta.url), 'utf8')
   const parse = text => parseTopic(topic.replace('RAM: 2 GB', `${text}<br>https://example.invalid/archive.zip`)).builds[0]
-  for (const keyword of ['fix', 'Patch', 'Update only', 'Crack-only', '9,12 MiB']) assert.ok(parse(keyword).patchReason)
-  assert.equal(parse('Repack 2 GB with patch notes').patchReason, undefined)
+  for (const keyword of ['fix', 'Patch', 'Update only', 'Crack-only', '9,12 MiB', 'Online Fix', 'Crack & Fix', 'Fix only', 'Patch for Clean Steam Files']) {
+    assert.ok(parse(keyword).patchReason, `expected patchReason for "${keyword}"`)
+  }
+  for (const full of [
+    'Repack 2 GB with patch notes',
+    'Game v1.6.0 (incl Multiplayer Fix) /// Repack',
+    'Game v1.5.0 | Build 24938864 | Patched with Online-Fix',
+    'Game v1.5.0 + Online-Fix',
+    'Game v1.5.0 (Online-Fix) /// Repack',
+    'Crack: Online-Fix'
+  ]) {
+    assert.equal(parse(full).patchReason, undefined, `did not expect patchReason for "${full}"`)
+  }
   assert.equal(parse('Full game').label, 'Unversioned')
   assert.equal(parse('Game (1.2.34567/dlc)').version, '1.2.34567')
   assert.equal(parse('Version 04.09.2025 Build 12345678').label, 'Build 12345678')
+  // A full release followed by a separate fix heading still splits cleanly.
+  const multi = parseTopic(topic.replace('RAM: 2 GB', `Game v1.6.0 Repack (2.28 GB)<br>
+    https://pixeldrain.com/u/FullGame1<br>
+    Multiplayer Fix:<br>
+    https://pixeldrain.com/u/FixOnly01`)).builds
+  assert.equal(multi.length, 2)
+  assert.equal(multi[0].patchReason, undefined)
+  assert.equal(multi[0].flavor, 'Repack')
+  assert.equal(multi[1].patchReason, 'Patch or fix')
+})
+
+test('prefer directly downloadable mirrors among reputable accounts without letting unrated beat trusted', () => {
+  const [base] = parseTopic(fixture, now).builds
+  const make = (id, trust, url, kind = 'filehost') => ({
+    ...base, id, uploader: { ...base.uploader, trust },
+    links: [{ url, host: new URL(url).hostname, kind, label: 'mirror', hostWarning: false }]
+  })
+  const trustedBrowser = make('trusted-browser', 'trusted', 'https://filesyard.com/f/abc12345')
+  const establishedDirect = make('est-pixeldrain', 'established', 'https://pixeldrain.com/u/AbCd1234')
+  const unknownDirect = make('unk-pixeldrain', 'unknown', 'https://pixeldrain.com/u/EfGh5678')
+  assert.equal(groupBuilds([trustedBrowser, establishedDirect, unknownDirect])[0].uploads[0].id, 'est-pixeldrain')
+  assert.equal(groupBuilds([trustedBrowser, unknownDirect])[0].uploads[0].id, 'trusted-browser')
 })
 
 test('tiny torrent metadata is not the game size and a note after mirrors is not a patch heading', () => {

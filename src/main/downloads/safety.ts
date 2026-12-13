@@ -89,3 +89,47 @@ export function validateListing(output: string): string[] {
   if (!paths.length) throw new Error('The archive is empty or unreadable.')
   return paths
 }
+
+const SAFE_RAR_SERVICES = new Set(['QO', 'RR', 'CMT', 'AV', 'ACL', 'SUB'])
+
+/** Rejects UnRAR `lta` listings with unsafe names, links, reparse points or alternate streams. */
+export function validateUnrarListing(output: string): string[] {
+  const paths: string[] = []
+  for (const block of output.split(/\r?\n\s*\r?\n/)) {
+    let name: string | undefined
+    let type: string | undefined
+    let attributes: string | undefined
+    let hasTarget = false
+    for (const line of block.split(/\r?\n/)) {
+      const match = line.match(/^\s*(Name|Type|Target|Attributes): (.*)$/)
+      if (!match) continue
+      const [, key, value] = match
+      if (key === 'Name') name = value
+      else if (key === 'Type') type = value.trim()
+      else if (key === 'Target') hasTarget = true
+      else if (key === 'Attributes') attributes = value.trim()
+    }
+    if (hasTarget) {
+      throw new Error('The archive contains links or special files. Scout did not extract it.')
+    }
+    if (!type && !name) continue
+    if (type === 'Service') {
+      if (!name || !SAFE_RAR_SERVICES.has(name.trim())) {
+        throw new Error('The archive contains links or special files. Scout did not extract it.')
+      }
+      continue
+    }
+    if (type && type !== 'File' && type !== 'Directory') {
+      throw new Error('The archive contains links or special files. Scout did not extract it.')
+    }
+    if (attributes && /^(?:\S*L|l[rwx-])/.test(attributes)) {
+      throw new Error('The archive contains links or special files. Scout did not extract it.')
+    }
+    if (name !== undefined) {
+      inside(LISTING_ROOT, name)
+      paths.push(name)
+    }
+  }
+  if (!paths.length) throw new Error('The archive is empty or unreadable.')
+  return paths
+}

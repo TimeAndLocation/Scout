@@ -326,3 +326,63 @@ export function parseOrigridPage(html: string, base: string): HostFile & { url: 
     waitSeconds: Math.min(wait, 600)
   }
 }
+
+// ---------------------------------------------------------------- privatebin
+
+const PASTE_URL = /https?:\/\/[^\s<>"'`]+/gi
+const PASTE_HOST_ORDER = ['pixeldrain', 'origrid', 'gofile', 'vikingfile', 'mocha', 'multiup', 'filecrypt']
+
+/** Unique HTTP(S) URLs from a decrypted PrivateBin paste's text and anchors, in order. */
+export function extractPrivatebinUrls(bodyText: string, hrefs: string[] = []): string[] {
+  const seen = new Set<string>()
+  const urls: string[] = []
+  const add = (raw: string): void => {
+    const cleaned = raw.trim().replace(/[),.;\]}]+$/, '')
+    if (!/^https?:\/\//i.test(cleaned) || seen.has(cleaned)) return
+    seen.add(cleaned)
+    urls.push(cleaned)
+  }
+  for (const match of bodyText.matchAll(PASTE_URL)) add(match[0])
+  for (const href of hrefs) add(href)
+  return urls
+}
+
+export interface PrivatebinChoice {
+  url: string
+  alternatives?: string[]
+}
+
+/**
+ * Turns supported mirror URLs from a PrivateBin paste into one or more parts
+ * with fallback alternatives, preferring direct hosts over container hosts.
+ */
+export function choosePrivatebinLinks(
+  urls: string[],
+  hostOf: (url: string) => string | undefined
+): PrivatebinChoice[] {
+  const byHost = new Map<string, string[]>()
+  for (const url of urls) {
+    const host = hostOf(url)
+    if (!host || host === 'privatebin') continue
+    const list = byHost.get(host) ?? []
+    if (!list.includes(url)) list.push(url)
+    byHost.set(host, list)
+  }
+  const rank = (host: string): number => {
+    const index = PASTE_HOST_ORDER.indexOf(host)
+    return index < 0 ? PASTE_HOST_ORDER.length : index
+  }
+  const groups = [...byHost.entries()]
+    .sort(([left], [right]) => rank(left) - rank(right))
+    .map(([, list]) => list)
+  if (!groups.length) return []
+  const [primary, ...rest] = groups
+  if (primary.length === 1) {
+    const alternatives = rest.filter((list) => list.length === 1).map((list) => list[0])
+    return [{ url: primary[0], alternatives: alternatives.length ? alternatives : undefined }]
+  }
+  return primary.map((url, index) => {
+    const alternatives = rest.filter((list) => list.length === primary.length).map((list) => list[index])
+    return { url, alternatives: alternatives.length ? alternatives : undefined }
+  })
+}

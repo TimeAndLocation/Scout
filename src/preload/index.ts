@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, type AppApi, type IpcResult } from '@shared/ipc'
-import type { AvailabilityProgress, DownloadEntry } from '@shared/types'
+import type { AvailabilityProgress, DownloadEntry, InAppBrowserState, LibraryGame } from '@shared/types'
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
   const res = (await ipcRenderer.invoke(channel, ...args)) as IpcResult<T>
@@ -17,7 +17,8 @@ const api: AppApi = {
     details: (appId) => invoke(IPC.steamDetails, appId),
     tags: () => invoke(IPC.steamTags),
     buildInfo: (appId) => invoke(IPC.steamBuildInfo, appId),
-    reviews: (appId, sort, cursor) => invoke(IPC.steamReviews, appId, sort, cursor)
+    reviews: (appId, sort, cursor) => invoke(IPC.steamReviews, appId, sort, cursor),
+    news: (appId, offset) => invoke(IPC.steamNews, appId, offset)
   },
   availability: {
     checkGame: (requestId, game) => invoke(IPC.availabilityCheckGame, requestId, game),
@@ -42,6 +43,7 @@ const api: AppApi = {
   downloads: {
     list: () => invoke(IPC.downloadsList),
     start: (request) => invoke(IPC.downloadsStart, request),
+    openBrowser: (request) => invoke(IPC.downloadsOpenBrowser, request),
     cancel: (id) => invoke(IPC.downloadsCancel, id),
     pause: (id) => invoke(IPC.downloadsPause, id),
     resume: (id) => invoke(IPC.downloadsResume, id),
@@ -54,6 +56,40 @@ const api: AppApi = {
       const wrapped = (_e: Electron.IpcRendererEvent, entries: DownloadEntry[]): void => listener(entries)
       ipcRenderer.on(IPC.downloadsChanged, wrapped)
       return () => ipcRenderer.removeListener(IPC.downloadsChanged, wrapped)
+    }
+  },
+  browser: {
+    state: () => invoke(IPC.browserState),
+    setBounds: (bounds) => invoke(IPC.browserSetBounds, bounds),
+    setVisible: (visible) => invoke(IPC.browserSetVisible, visible),
+    navigate: (action) => invoke(IPC.browserNavigate, action),
+    openExternal: () => invoke(IPC.browserOpenExternal),
+    downloadCurrent: () => invoke(IPC.browserDownloadCurrent),
+    dismissPopup: () => invoke(IPC.browserDismissPopup),
+    setAdblock: (enabled) => invoke(IPC.browserSetAdblock, enabled),
+    close: () => invoke(IPC.browserClose),
+    onChanged: (listener) => {
+      const wrapped = (_e: Electron.IpcRendererEvent, state: InAppBrowserState): void => listener(state)
+      ipcRenderer.on(IPC.browserChanged, wrapped)
+      return () => ipcRenderer.removeListener(IPC.browserChanged, wrapped)
+    }
+  },
+  library: {
+    list: () => invoke(IPC.libraryList),
+    launch: (id) => invoke(IPC.libraryLaunch, id),
+    stop: (id) => invoke(IPC.libraryStop, id),
+    setFavorite: (id, favorite) => invoke(IPC.libraryFavorite, id, favorite),
+    remove: (id, deleteFiles) => invoke(IPC.libraryRemove, id, deleteFiles),
+    reveal: (id) => invoke(IPC.libraryReveal, id),
+    executables: (id) => invoke(IPC.libraryExecutables, id),
+    setExecutable: (id, path) => invoke(IPC.librarySetExecutable, id, path),
+    browseExecutable: (id) => invoke(IPC.libraryBrowseExecutable, id),
+    addFolder: () => invoke(IPC.libraryAddFolder),
+    refresh: () => invoke(IPC.libraryRefresh),
+    onChanged: (listener) => {
+      const wrapped = (_e: Electron.IpcRendererEvent, games: LibraryGame[]): void => listener(games)
+      ipcRenderer.on(IPC.libraryChanged, wrapped)
+      return () => ipcRenderer.removeListener(IPC.libraryChanged, wrapped)
     }
   },
   torrent: {

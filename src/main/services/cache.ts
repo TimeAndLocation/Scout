@@ -47,6 +47,7 @@ export class TtlCache<V> {
 }
 
 const registry: TtlCache<unknown>[] = []
+const clearListeners = new Set<() => void>()
 
 export function createCache<V>(ttlMs: number, maxEntries?: number): TtlCache<V> {
   const cache = new TtlCache<V>(ttlMs, maxEntries)
@@ -54,6 +55,12 @@ export function createCache<V>(ttlMs: number, maxEntries?: number): TtlCache<V> 
   return cache
 }
 
+export function onClearCaches(listener: () => void): () => void {
+  clearListeners.add(listener)
+  return () => clearListeners.delete(listener)
+}
+
 export function clearAllCaches(): void {
   for (const cache of registry) cache.clear()
+  for (const listener of clearListeners) listener()
 }

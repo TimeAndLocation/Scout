@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { ChevronRight, Download, FolderOpen, Pause, Play, RotateCcw, Square, Wand2, X } from 'lucide-react'
+import { ChevronRight, Download, FolderOpen, Library, Pause, Play, RotateCcw, Square, Wand2, X } from 'lucide-react'
 import { isCleanSteamFiles } from '@shared/downloads'
 import type { DownloadEntry } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { canResume, formatBytes, isActive, isUnfinished, progressOf, useDownloads } from '@renderer/lib/downloads'
 import { formatDate, formatRelative } from '@renderer/lib/format'
+import { useLibrary } from '@renderer/lib/library'
 import { useQuery } from '@tanstack/react-query'
 import { Spinner, StatePanel } from '@renderer/components/ui'
 
@@ -71,6 +72,7 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
   const resumable = canResume(entry)
   useTick(!!entry.retry)
   const canPatch = entry.status === 'finished' && !!entry.folder
+  const libraryGame = useLibrary().find((game) => game.downloadId === entry.id)
   const sources = [...new Set((entry.sources ?? []).map((source) => source.resolved?.via).filter((via): via is string => !!via))]
 
   async function act(task: () => Promise<unknown>): Promise<void> {
@@ -119,6 +121,11 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
             <button className="icon-btn" title="Cancel and delete the partial file" aria-label="Cancel" onClick={() => void act(() => api.downloads.cancel(entry.id))}>
               <Square size={14} />
             </button>
+          )}
+          {libraryGame && (
+            <Link className="icon-btn" to={`/library/${libraryGame.id}`} title="Open in library" aria-label="Open in library">
+              <Library size={15} />
+            </Link>
           )}
           {!active && entry.status !== 'paused' && (entry.folder || entry.files.length > 0) && (
             <button className="icon-btn" title="Show in folder" aria-label="Show in folder" onClick={() => void act(() => api.downloads.reveal(entry.id))}>

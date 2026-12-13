@@ -5,7 +5,7 @@ import { api, errorInfo, newRequestId, type ErrorInfo } from './api'
 
 export type CheckState =
   | { status: 'idle' }
-  | { status: 'running'; stage: string; detail?: string }
+  | { status: 'running'; stage: string; detail?: string; progress?: number; partial?: AvailabilityResult }
   | { status: 'done'; result: AvailabilityResult }
   | { status: 'failed'; error: ErrorInfo }
 
@@ -29,12 +29,15 @@ function initial(key: string | null): CheckState {
 export function useAvailabilityCheck(key: string | null) {
   const [state, setState] = useState<CheckState>(() => initial(key))
   const requestRef = useRef<string | null>(null)
+  const partialRef = useRef<AvailabilityResult | undefined>(undefined)
 
   useEffect(() => {
+    partialRef.current = undefined
     setState(initial(key))
     return () => {
       if (requestRef.current) void api.availability.cancel(requestRef.current)
       requestRef.current = null
+      partialRef.current = undefined
     }
   }, [key])
 
@@ -42,7 +45,14 @@ export function useAvailabilityCheck(key: string | null) {
     () =>
       api.availability.onProgress((p) => {
         if (p.requestId === requestRef.current) {
-          setState({ status: 'running', stage: p.stage, detail: p.detail })
+          if (p.partial) partialRef.current = p.partial
+          setState((prev) => ({
+            status: 'running',
+            stage: p.stage,
+            detail: p.detail,
+            progress: p.progress ?? (prev.status === 'running' ? prev.progress : undefined),
+            partial: p.partial ?? (prev.status === 'running' ? prev.partial : undefined)
+          }))
         }
       }),
     []
@@ -52,16 +62,30 @@ export function useAvailabilityCheck(key: string | null) {
     async (task: (requestId: string) => Promise<AvailabilityResult>) => {
       const id = newRequestId()
       requestRef.current = id
+      partialRef.current = undefined
       setState({ status: 'running', stage: 'Starting' })
       try {
         const result = await task(id)
         if (requestRef.current !== id) return
+        partialRef.current = undefined
         if (key) resultCache.set(key, result)
         setState({ status: 'done', result })
       } catch (err) {
         if (requestRef.current !== id) return
         const info = errorInfo(err)
-        setState(info.code === 'CANCELLED' ? initial(key) : { status: 'failed', error: info })
+        if (info.code === 'CANCELLED') {
+          const kept = partialRef.current
+          partialRef.current = undefined
+          if (kept) {
+            if (key) resultCache.set(key, kept)
+            setState({ status: 'done', result: kept })
+          } else {
+            setState(initial(key))
+          }
+        } else {
+          partialRef.current = undefined
+          setState({ status: 'failed', error: info })
+        }
       } finally {
         if (requestRef.current === id) requestRef.current = null
       }
@@ -72,9 +96,16 @@ export function useAvailabilityCheck(key: string | null) {
   const cancel = useCallback(() => {
     const id = requestRef.current
     if (!id) return
+    const kept = partialRef.current
     requestRef.current = null
+    partialRef.current = undefined
     void api.availability.cancel(id)
-    setState(initial(key))
+    if (kept) {
+      if (key) resultCache.set(key, kept)
+      setState({ status: 'done', result: kept })
+    } else {
+      setState(initial(key))
+    }
   }, [key])
 
   return { state, run, cancel }

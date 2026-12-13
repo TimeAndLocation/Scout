@@ -5,11 +5,11 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import {
   domainRank, filecryptContainer, isPixeldrainMirror, gofileCode, hostIdForDomain, mirrorRank, mochaToken, multiupTarget, origridId,
-  PIXELDRAIN_MIRROR, pixeldrainTarget, supportedHost, vikingfileId
+  PIXELDRAIN_MIRROR, pixeldrainTarget, privatebinTarget, supportedHost, vikingfileId
 } from '../src/shared/hosts.ts'
 import { linkAction, mirrorParts } from '../src/shared/downloads.ts'
 import {
-  chooseFilecryptLinks, orderMirrors, parseFilecryptRows, parseGofileResponse, parseMochaShare, parseMultiupCsrf,
+  chooseFilecryptLinks, choosePrivatebinLinks, extractPrivatebinUrls, orderMirrors, parseFilecryptRows, parseGofileResponse, parseMochaShare, parseMultiupCsrf,
   parseMultiupMirrors, parseMultiupName, parseMultiupProject, parseOrigridPage, parsePixeldrainInfo, parsePixeldrainList,
   mochaFileUrl, parseSize, parseVikingPage, pixeldrainMirrorUrl, pixeldrainNodeUrl, vikingDownloadLink
 } from '../src/main/downloads/hosts/parse.ts'
@@ -35,6 +35,11 @@ test('host links are recognised by host and path', () => {
   assert.equal(multiupTarget('https://multiup.io/en/upload'), undefined)
   assert.equal(filecryptContainer('https://filecrypt.cc/Container/823A26EDE0.html'), '823A26EDE0')
   assert.equal(filecryptContainer('https://filecrypt.cc/Link/abc.html'), undefined)
+  assert.deepEqual(privatebinTarget('https://privatebin.rinuploads.org/?b5f9be56b84403a6#3pmxKSpapwe8uTBjqS2zeFrDHMGkoJCDCieXB6KJMz3y'), {
+    host: 'privatebin.rinuploads.org', id: 'b5f9be56b84403a6'
+  })
+  assert.equal(privatebinTarget('https://privatebin.rinuploads.org/?b5f9be56b84403a6'), undefined)
+  assert.equal(supportedHost('https://privatebin.rinuploads.org/?b5f9be56b84403a6#3pmxKSpapwe8uTBjqS2zeFrDHMGkoJCDCieXB6KJMz3y'), 'privatebin')
   assert.equal(vikingfileId('https://vikingfile.com/f/AbCdEf1234#Game.zip'), 'AbCdEf1234')
   assert.equal(vikingfileId('https://vik1ngf1le.online/f/AbCdEf1234'), 'AbCdEf1234')
   assert.equal(mochaToken('https://mocha.my/share/AbCdEfGhIjKlMnOpQrStUvWxYz012345'), 'AbCdEfGhIjKlMnOpQrStUvWxYz012345')
@@ -153,6 +158,29 @@ test('filecrypt rows group by file and keep the best supported mirrors', () => {
     ['Example.Game.part2.rar', ['eeee5555', 'cccc3333']]
   ])
   assert.deepEqual(parseFilecryptRows('<table><tr><td>Security Check</td></tr></table>'), [])
+})
+
+test('privatebin pastes extract supported mirrors, prefer direct hosts and pair multi-part alternatives', () => {
+  const urls = extractPrivatebinUrls(
+    'MultiUp: https://multiup.io/download/0123456789abcdef0123456789abcdef/Game.rar\n1Fichier: https://1fichier.com/?abc',
+    ['https://pixeldrain.com/u/AbCd1234']
+  )
+  assert.deepEqual(choosePrivatebinLinks(urls, (link) => supportedHost(link)), [{
+    url: 'https://pixeldrain.com/u/AbCd1234',
+    alternatives: ['https://multiup.io/download/0123456789abcdef0123456789abcdef/Game.rar']
+  }])
+
+  const multi = choosePrivatebinLinks([
+    'https://gofile.io/d/Part1aa',
+    'https://gofile.io/d/Part2bb',
+    'https://pixeldrain.com/u/PdPart01',
+    'https://pixeldrain.com/u/PdPart02',
+    'https://privatebin.rinuploads.org/?b5f9be56b84403a6#3pmxKSpapwe8uTBjqS2zeFrDHMGkoJCDCieXB6KJMz3y'
+  ], (link) => supportedHost(link))
+  assert.deepEqual(multi, [
+    { url: 'https://pixeldrain.com/u/PdPart01', alternatives: ['https://gofile.io/d/Part1aa'] },
+    { url: 'https://pixeldrain.com/u/PdPart02', alternatives: ['https://gofile.io/d/Part2bb'] }
+  ])
 })
 
 test('vikingfile, mocha and origrid pages', () => {

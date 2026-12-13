@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { archiveFiles, archivePassword, findPasswords, linkAction, mirrorParts, passwordsToTry, volumesToOpen } from '../src/shared/downloads.ts'
-import { fileName, htmlResponse, inside, safeName, validateListing, webUrl } from '../src/main/downloads/safety.ts'
+import { decidePopupAction, sanitizeBounds, shouldBlockRequest, uniqueDownloadName } from '../src/main/downloads/browserPolicy.ts'
+import { fileName, htmlResponse, inside, safeName, validateListing, validateUnrarListing, webUrl } from '../src/main/downloads/safety.ts'
 
 const link = (url, extra = {}) => ({ label: 'x', url, kind: 'other', ...extra })
 
@@ -45,6 +46,13 @@ test('archive passwords and which volumes 7-Zip opens', () => {
   assert.deepEqual(findPasswords('The password is cs.rin.ru.'), ['cs.rin.ru'])
   assert.deepEqual(findPasswords('RAR password - online-fix.me'), ['online-fix.me'])
   assert.deepEqual(findPasswords('Password for the archive: hunter2'), ['hunter2'])
+  assert.deepEqual(findPasswords('Password for the .rar archive is EXAMPLEPW'), ['EXAMPLEPW'])
+  assert.deepEqual(findPasswords('Password to extract is s3cret'), ['s3cret'])
+  assert.deepEqual(findPasswords('Password for extraction - hunter2'), ['hunter2'])
+  assert.deepEqual(findPasswords('Password (RAR): s3cret'), ['s3cret'])
+  assert.deepEqual(findPasswords('Password -> s3cret'), ['s3cret'])
+  assert.deepEqual(findPasswords('How would I know what password to extract the files?'), [])
+  assert.deepEqual(findPasswords('Password for the .rar archive is not set'), [])
   assert.deepEqual(findPasswords('Password:\n\nGHRS'), ['GHRS'])
   assert.deepEqual(findPasswords('Password: GHRS\nMirror password: cs.rin.ru'), ['GHRS', 'cs.rin.ru'])
   assert.deepEqual(findPasswords('Archive is password protected, use the usual one'), [])
@@ -103,6 +111,22 @@ test('archive listings with traversal, links or streams are refused', () => {
   assert.throws(() => validateListing('Path = a.txt\nSymbolic Link = /etc/passwd\n'), /links/)
   assert.throws(() => validateListing('Path = a.txt:hidden\n'), /Unsafe/)
   assert.throws(() => validateListing(''), /empty/)
+
+  const unrarOk = [
+    'Archive: C:\\Downloads\\Game.rar\nDetails: RAR 5',
+    '        Name: Game\\bin\\steam_api64.dll\n        Type: File\n  Attributes: ..A....',
+    '        Name: Game\n        Type: Directory\n  Attributes: ...D...',
+    '        Name: QO\n        Type: Service\n  Attributes: .B',
+    '     Service: EOF'
+  ].join('\n\n')
+  assert.deepEqual(validateUnrarListing(unrarOk), ['Game\\bin\\steam_api64.dll', 'Game'])
+  assert.throws(() => validateUnrarListing('        Name: ..\\..\\evil.dll\n        Type: File\n'), /Unsafe/)
+  assert.throws(() => validateUnrarListing('        Name: C:\\evil.dll\n        Type: File\n'), /Unsafe/)
+  assert.throws(() => validateUnrarListing('        Name: link\n        Type: Hard link\n      Target: a.txt\n'), /links/)
+  assert.throws(() => validateUnrarListing('        Name: link\n        Type: Symbolic link\n      Target: a.txt\n'), /links/)
+  assert.throws(() => validateUnrarListing('        Name: STM\n        Type: NTFS alternate data stream\n      Target: :secret\n'), /links/)
+  assert.throws(() => validateUnrarListing('        Name: Game\\reparse\n        Type: File\n  Attributes: ..A..L.\n'), /links/)
+  assert.throws(() => validateUnrarListing('Archive: x.rar\n\n     Service: EOF\n'), /empty/)
 })
 
 test('archive clean-up covers every part, and passwords keep cs.rin.ru as the fallback', () => {
@@ -111,4 +135,50 @@ test('archive clean-up covers every part, and passwords keep cs.rin.ru as the fa
   assert.deepEqual(passwordsToTry('s3cret'), ['s3cret', 'cs.rin.ru'])
   assert.deepEqual(passwordsToTry('cs.rin.ru'), ['cs.rin.ru'])
   assert.deepEqual(passwordsToTry(undefined), ['cs.rin.ru'])
+})
+
+test('in-app browser popup policy keeps file hosts and same-site links while blocking ad popups', () => {
+  assert.equal(decidePopupAction('https://1fichier.com/dl/abc', 'https://1fichier.com/?xyz', 'foreground-tab'), 'navigate')
+  assert.equal(decidePopupAction('https://dl.example.co.uk/file', 'https://www.example.co.uk/page', 'new-window'), 'navigate')
+  assert.equal(decidePopupAction('https://pixeldrain.com/u/abcd1234', 'https://multiup.io/en/mirror/abc', 'foreground-tab'), 'navigate')
+  assert.equal(decidePopupAction('https://mega.nz/file/xyz#key', 'https://example.invalid/post', 'foreground-tab'), 'navigate')
+  assert.equal(decidePopupAction('https://pop.evilads.invalid/offer', 'https://1fichier.com/?xyz', 'background-tab'), 'ignore')
+  assert.equal(decidePopupAction('javascript:alert(1)', 'https://1fichier.com/?xyz', 'foreground-tab'), 'ignore')
+  assert.equal(decidePopupAction('https://user:pass@1fichier.com/dl', 'https://1fichier.com/?xyz', 'foreground-tab'), 'ignore')
+  assert.equal(decidePopupAction('https://ad-network.invalid/click?id=1', 'https://1fichier.com/?xyz', 'foreground-tab'), 'block')
+})
+
+test('in-app browser ad blocker blocks third-party ads while sparing main frames, same-site, and captchas', () => {
+  const page = 'https://datanodes.to/abc123/game.rar'
+  // Ad, popunder and tracker networks are blocked
+  assert.equal(shouldBlockRequest('https://cdn.popads.net/pop.js', page, 'script'), true)
+  assert.equal(shouldBlockRequest('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js', page, 'script'), true)
+  assert.equal(shouldBlockRequest('https://www.highperformanceformat.com/1234/invoke.js', page, 'script'), true)
+  assert.equal(shouldBlockRequest('https://www.google-analytics.com/g/collect', page, 'xhr'), true)
+  assert.equal(shouldBlockRequest('https://unknown-third-party.invalid/assets/popunder.js?v=2', page, 'script'), true)
+  assert.equal(shouldBlockRequest('https://unknown-third-party.invalid/pagead/banner.png', page, 'image'), true)
+
+  // Main-frame navigations, same-site assets, normal CDNs and captchas are never blocked
+  assert.equal(shouldBlockRequest('https://popads.net/landing', page, 'mainFrame'), false)
+  assert.equal(shouldBlockRequest('https://cdn.datanodes.to/pagead/app.js', page, 'script'), false)
+  assert.equal(shouldBlockRequest('https://cdn.jsdelivr.net/npm/bootstrap@5/dist/js/bootstrap.min.js', page, 'script'), false)
+  assert.equal(shouldBlockRequest('https://challenges.cloudflare.com/turnstile/v0/api.js', page, 'script'), false)
+  assert.equal(shouldBlockRequest('https://newassets.hcaptcha.com/captcha/v1/api.js', page, 'script'), false)
+  assert.equal(shouldBlockRequest('https://www.google.com/recaptcha/api.js', page, 'script'), false)
+  assert.equal(shouldBlockRequest('https://www.gstatic.com/recaptcha/releases/abc/recaptcha.js', page, 'script'), false)
+  assert.equal(shouldBlockRequest('https://cdn.cutcaptcha.net/cutcaptcha.js', page, 'script'), false)
+})
+
+test('in-app browser download names stay unique and bounds are sanitized', () => {
+  const taken = new Set(['Game.rar', 'Game (2).rar.download', 'Set.part1.rar', 'Pack.tar.gz'])
+  const exists = (name) => taken.has(name)
+  assert.equal(uniqueDownloadName(exists, 'Fresh.zip'), 'Fresh.zip')
+  assert.equal(uniqueDownloadName(exists, 'Game.rar'), 'Game (3).rar')
+  assert.equal(uniqueDownloadName(exists, 'Set.part1.rar'), 'Set (2).part1.rar')
+  assert.equal(uniqueDownloadName(exists, 'Pack.tar.gz'), 'Pack (2).tar.gz')
+
+  assert.deepEqual(sanitizeBounds({ x: 224.4, y: 120.6, width: 900.2, height: 600.8 }), { x: 224, y: 121, width: 900, height: 601 })
+  assert.deepEqual(sanitizeBounds({ x: -10, y: -5, width: 0, height: 400 }), { x: 0, y: 0, width: 0, height: 400 })
+  assert.equal(sanitizeBounds({ x: NaN, y: 0, width: 100, height: 100 }), undefined)
+  assert.equal(sanitizeBounds(null), undefined)
 })

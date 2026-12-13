@@ -1,6 +1,6 @@
 import type { WebContents } from 'electron'
 import { AppError, IPC } from '@shared/ipc'
-import type { AvailabilityResult, ForumTopic, SteamBuildInfo } from '@shared/types'
+import type { AvailabilityProgress, AvailabilityResult, ForumTopic, SteamBuildInfo } from '@shared/types'
 import { getSettings } from '../services/settings'
 import { getBuildInfo } from '../services/steam/buildInfo'
 import { csrinProvider } from './csrin/provider'
@@ -10,8 +10,8 @@ import { annotateBuilds } from './versionMatch'
 
 /**
  * Orchestrates availability checks: picks the provider, wires progress events
- * and cancellation, then cross-checks every build against Steam.
- * Providers never need to touch IPC or build matching.
+ * and cancellation, fetches Steam reference data in parallel, and cross-checks
+ * every build against Steam.
  */
 
 const running = new Map<string, AbortController>()
@@ -20,14 +20,24 @@ function provider(): AvailabilityProvider {
   return getSettings().useMockAvailability ? mockProvider : csrinProvider
 }
 
-function makeContext(requestId: string, sender: WebContents | undefined, controller: AbortController): ProviderContext {
+function sendProgress(sender: WebContents | undefined, payload: AvailabilityProgress): void {
+  if (sender && !sender.isDestroyed()) {
+    sender.send(IPC.availabilityProgress, payload)
+  }
+}
+
+function makeContext(
+  requestId: string,
+  sender: WebContents | undefined,
+  controller: AbortController,
+  onPartial?: (result: ProviderResult, stage: string, detail?: string, progress?: number) => void
+): ProviderContext {
   return {
     signal: controller.signal,
-    report(stage, detail) {
-      if (sender && !sender.isDestroyed()) {
-        sender.send(IPC.availabilityProgress, { requestId, stage, detail })
-      }
-    }
+    report(stage, detail, progress) {
+      sendProgress(sender, { requestId, stage, detail, progress })
+    },
+    emitPartial: onPartial
   }
 }
 
@@ -41,8 +51,66 @@ async function run(
   const controller = new AbortController()
   running.get(requestId)?.abort()
   running.set(requestId, controller)
-  const ctx = makeContext(requestId, sender, controller)
   const base = { provider: p.id, mock: p.mock, otherTopics: [], builds: [] }
+
+  // Start Steam build-info lookup in parallel as soon as appId is known.
+  let buildInfoAppId: number | undefined
+  let buildInfoPromise: Promise<SteamBuildInfo | undefined> | undefined
+  let resolvedBuildInfo: SteamBuildInfo | undefined
+  let buildInfoSettled = false
+  let finished = false
+  let lastPartial: { result: ProviderResult; stage: string; detail?: string; progress?: number } | undefined
+
+  const formatResult = (result: ProviderResult, info?: SteamBuildInfo): AvailabilityResult => ({
+    ...base,
+    ...result,
+    builds: annotateBuilds(result.builds, info),
+    buildInfo: info,
+    checkedAt: Date.now()
+  })
+
+  const ensureBuildInfo = (appId?: number): Promise<SteamBuildInfo | undefined> | undefined => {
+    if (!appId) return undefined
+    if (buildInfoPromise && buildInfoAppId === appId) return buildInfoPromise
+    buildInfoAppId = appId
+    buildInfoSettled = false
+    resolvedBuildInfo = undefined
+    const promise = getBuildInfo(appId)
+      .catch(() => undefined)
+      .then((info) => {
+        if (buildInfoAppId !== appId) return info
+        resolvedBuildInfo = info
+        buildInfoSettled = true
+        if (!finished && !controller.signal.aborted && lastPartial && info) {
+          sendProgress(sender, {
+            requestId,
+            stage: lastPartial.stage,
+            detail: lastPartial.detail,
+            progress: lastPartial.progress,
+            partial: formatResult(lastPartial.result, info)
+          })
+        }
+        return info
+      })
+    buildInfoPromise = promise
+    return promise
+  }
+
+  if (appIdHint) void ensureBuildInfo(appIdHint)
+
+  const ctx = makeContext(requestId, sender, controller, (partialResult, stage, detail, progress) => {
+    if (finished || controller.signal.aborted) return
+    lastPartial = { result: partialResult, stage, detail, progress }
+    const appId = appIdHint ?? partialResult.topic?.appId
+    if (appId && partialResult.builds.length) void ensureBuildInfo(appId)
+    sendProgress(sender, {
+      requestId,
+      stage,
+      detail,
+      progress,
+      partial: formatResult(partialResult, resolvedBuildInfo)
+    })
+  })
 
   try {
     const result = await task(p, ctx)
@@ -50,17 +118,12 @@ async function run(
     const appId = appIdHint ?? result.topic?.appId
     let buildInfo: SteamBuildInfo | undefined
     if (appId && result.builds.length) {
-      ctx.report('Comparing with Steam builds')
-      buildInfo = await getBuildInfo(appId).catch(() => undefined)
+      const pending = ensureBuildInfo(appId)
+      if (!buildInfoSettled) ctx.report('Comparing with Steam builds')
+      buildInfo = await pending
       controller.signal.throwIfAborted()
     }
-    return {
-      ...base,
-      ...result,
-      builds: annotateBuilds(result.builds, buildInfo),
-      buildInfo,
-      checkedAt: Date.now()
-    }
+    return formatResult(result, buildInfo)
   } catch (err) {
     const e = err instanceof AppError ? err : new AppError('UNKNOWN', (err as Error).message)
     if (e.code === 'CANCELLED' || controller.signal.aborted) throw new AppError('CANCELLED', 'Check cancelled')
@@ -70,6 +133,7 @@ async function run(
     console.error('[availability]', e)
     return { ...base, status: 'error', message: e.message, checkedAt: Date.now() }
   } finally {
+    finished = true
     if (running.get(requestId) === controller) running.delete(requestId)
   }
 }

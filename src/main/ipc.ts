@@ -9,7 +9,9 @@ import {
   applyToDownload,
   cancelDownload,
   chooseDownloadFolder,
+  downloadCurrentFromBrowser,
   listDownloads,
+  openBrowserDownload,
   pauseDownload,
   removeDownload,
   resumeDownload,
@@ -17,7 +19,31 @@ import {
   revealDownload,
   startDownload
 } from './downloads/manager'
+import {
+  closeInAppBrowser,
+  dismissBlockedPopup,
+  getBrowserState,
+  navigateBrowser,
+  openCurrentInExternalBrowser,
+  setBrowserAdblock,
+  setBrowserBounds,
+  setBrowserVisible
+} from './downloads/inAppBrowser'
 import { openTorrent, torrentClients } from './downloads/torrent'
+import {
+  addFolder,
+  browseExecutable,
+  gameExecutables,
+  launchGame,
+  listLibrary,
+  refreshLibrary,
+  removeGame,
+  revealGame,
+  setExecutable,
+  setFavorite,
+  stopGame
+} from './library/store'
+import { gameNews } from './services/steam/library'
 import { getSettings, updateSettings } from './services/settings'
 import { getBuildInfo } from './services/steam/buildInfo'
 import { getReviews } from './services/steam/reviews'
@@ -65,6 +91,14 @@ const id = (value: unknown): string => {
   return value
 }
 
+const appId = (value: unknown): number => {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) throw new AppError('UNKNOWN', 'Invalid app id')
+  return value
+}
+
+const validMaxPages = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
+
 export function registerIpc(): void {
   handle(IPC.steamBrowse, (_e, query: BrowseQuery, start: number) => steam.browse(query, start))
   handle(IPC.steamDetails, (_e, appId: number) => steam.details(appId))
@@ -73,12 +107,15 @@ export function registerIpc(): void {
   handle(IPC.steamReviews, (_e, appId: number, sort: ReviewSort, cursor?: string | null) =>
     getReviews(appId, sort, cursor)
   )
-
-  handle(IPC.availabilityCheckGame, (e, requestId: string, game: { appId: number; name: string }) =>
-    availability.checkGame(requestId, game, e.sender)
+  handle(IPC.steamNews, (_e, value: number, offset?: number) =>
+    gameNews(appId(value), Number.isSafeInteger(offset) && offset! > 0 ? offset : 0)
   )
-  handle(IPC.availabilityCheckTopic, (e, requestId: string, topic: { url: string; title?: string; appId?: number }) =>
-    availability.checkTopic(requestId, topic, e.sender)
+
+  handle(IPC.availabilityCheckGame, (e, requestId: string, game: { appId: number; name: string; maxPages?: number }) =>
+    availability.checkGame(requestId, { ...game, maxPages: validMaxPages(game?.maxPages) }, e.sender)
+  )
+  handle(IPC.availabilityCheckTopic, (e, requestId: string, topic: { url: string; title?: string; appId?: number; maxPages?: number }) =>
+    availability.checkTopic(requestId, { ...topic, maxPages: validMaxPages(topic?.maxPages) }, e.sender)
   )
   handle(IPC.availabilitySearchForums, (_e, query: string) => availability.searchForums(query))
   handle(IPC.availabilityCancel, (_e, requestId: string) => availability.cancel(requestId))
@@ -99,6 +136,9 @@ export function registerIpc(): void {
 
   handle(IPC.downloadsList, () => listDownloads())
   handle(IPC.downloadsStart, (_e, request: DownloadRequest) => startDownload(request))
+  handle(IPC.downloadsOpenBrowser, (e, request: DownloadRequest) =>
+    openBrowserDownload(request, BrowserWindow.fromWebContents(e.sender) ?? undefined)
+  )
   handle(IPC.downloadsCancel, (_e, value: string) => cancelDownload(id(value)))
   handle(IPC.downloadsPause, (_e, value: string) => pauseDownload(id(value)))
   handle(IPC.downloadsResume, (_e, value: string) => resumeDownload(id(value)))
@@ -107,6 +147,28 @@ export function registerIpc(): void {
   handle(IPC.downloadsApplyEmulator, (_e, value: string) => applyToDownload(id(value)))
   handle(IPC.downloadsRestoreEmulator, (_e, value: string) => restoreDownload(id(value)))
   handle(IPC.downloadsChooseFolder, (e) => chooseDownloadFolder(BrowserWindow.fromWebContents(e.sender) ?? undefined))
+
+  handle(IPC.browserState, () => getBrowserState())
+  handle(IPC.browserSetBounds, (_e, bounds: unknown) => setBrowserBounds(bounds))
+  handle(IPC.browserSetVisible, (_e, visible: boolean) => setBrowserVisible(visible === true))
+  handle(IPC.browserNavigate, (_e, action: 'back' | 'forward' | 'reload' | 'stop' | { url: string }) => navigateBrowser(action))
+  handle(IPC.browserOpenExternal, () => openCurrentInExternalBrowser())
+  handle(IPC.browserDownloadCurrent, () => downloadCurrentFromBrowser())
+  handle(IPC.browserDismissPopup, () => dismissBlockedPopup())
+  handle(IPC.browserSetAdblock, (_e, enabled: boolean) => setBrowserAdblock(enabled === true))
+  handle(IPC.browserClose, () => closeInAppBrowser())
+
+  handle(IPC.libraryList, () => listLibrary())
+  handle(IPC.libraryLaunch, (_e, value: string) => launchGame(id(value)))
+  handle(IPC.libraryStop, (_e, value: string) => stopGame(id(value)))
+  handle(IPC.libraryFavorite, (_e, value: string, favorite: boolean) => setFavorite(id(value), favorite === true))
+  handle(IPC.libraryRemove, (_e, value: string, deleteFiles: boolean) => removeGame(id(value), deleteFiles === true))
+  handle(IPC.libraryReveal, (_e, value: string) => revealGame(id(value)))
+  handle(IPC.libraryExecutables, (_e, value: string) => gameExecutables(id(value)))
+  handle(IPC.librarySetExecutable, (_e, value: string, path: string) => setExecutable(id(value), path))
+  handle(IPC.libraryBrowseExecutable, (e, value: string) => browseExecutable(id(value), BrowserWindow.fromWebContents(e.sender) ?? undefined))
+  handle(IPC.libraryAddFolder, (e) => addFolder(BrowserWindow.fromWebContents(e.sender) ?? undefined))
+  handle(IPC.libraryRefresh, () => refreshLibrary())
 
   handle(IPC.torrentClients, (_e, refresh?: boolean) => torrentClients(refresh === true))
   handle(IPC.torrentOpen, (_e, url: string, client: string) => openTorrent(url, client))

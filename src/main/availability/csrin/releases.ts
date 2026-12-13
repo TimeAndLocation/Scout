@@ -1,12 +1,17 @@
 import type { BuildCandidate, BuildUpload, Uploader } from '@shared/types'
+import { linkAction } from '../../../shared/downloads.ts'
 
 const REPUTATION: Record<Uploader['trust'], number> = {
   trusted: 4, established: 3, unknown: 2, new: 1, flagged: 0
 }
 
 function fullBuild(upload: BuildUpload): boolean {
-  return !upload.patchReason && (['Clean Steam files', 'Repack', 'DRM-free'].includes(upload.flavor ?? '') ||
+  return !upload.patchReason && (['Clean Steam files', 'Repack', 'Pre-installed', 'DRM-free'].includes(upload.flavor ?? '') ||
     upload.links.some((link) => /[gt]i?b$/i.test(link.size ?? '')))
+}
+
+function hasActionableMirror(upload: BuildUpload): boolean {
+  return upload.links.some((link) => !link.hostWarning && linkAction(link) !== 'browser')
 }
 
 function preferredFirst(left: BuildUpload, right: BuildUpload): number {
@@ -14,6 +19,8 @@ function preferredFirst(left: BuildUpload, right: BuildUpload): number {
   const rightRank = REPUTATION[right.uploader?.trust ?? 'unknown']
   return Number(rightRank >= REPUTATION.unknown) - Number(leftRank >= REPUTATION.unknown) ||
     Number(right.links.some((link) => !link.hostWarning)) - Number(left.links.some((link) => !link.hostWarning)) ||
+    Number(rightRank >= REPUTATION.established) - Number(leftRank >= REPUTATION.established) ||
+    Number(hasActionableMirror(right)) - Number(hasActionableMirror(left)) ||
     rightRank - leftRank || Number(fullBuild(right)) - Number(fullBuild(left)) || newestFirst(left, right)
 }
 

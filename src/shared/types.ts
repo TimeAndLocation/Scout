@@ -371,6 +371,46 @@ export interface DownloadEntry {
   emulator?: EmulatorRecord
 }
 
+export interface BrowserBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface InAppBrowserContext {
+  game: string
+  version: string
+  appId?: number
+  flavor?: string
+  passwords?: string[]
+  entryId?: string
+  reason?: string
+}
+
+export interface InAppBrowserState {
+  open: boolean
+  /** Incremented whenever Scout opens a new link so the UI focuses the Browser view. */
+  focusCount: number
+  url: string
+  title: string
+  loading: boolean
+  canGoBack: boolean
+  canGoForward: boolean
+  context?: InAppBrowserContext
+  /** Built-in ad blocker state for the in-app browser. */
+  adblockEnabled: boolean
+  /** Number of ad/tracker requests blocked on the current page. */
+  adblockCount: number
+  /** Last blocked popup URL, offered as a one-click escape hatch in the toolbar. */
+  blockedPopup?: string
+  /** Most recent download captured in this browser session. */
+  captured?: {
+    entryId: string
+    fileName: string
+  }
+}
+
 export interface TorrentClient {
   /** 'qbittorrent', 'transmission', 'deluge', 'bittorrent', 'utorrent' or 'handler'. */
   id: string
@@ -450,6 +490,11 @@ export interface BuildCandidate extends BuildUpload {
 
 export type AvailabilityStatus = 'found' | 'not-found' | 'login-required' | 'error'
 
+/** Page-depth choices for cs.rin.ru topic scans: newest N pages, or every page. */
+export type ScanDepth = 25 | 50 | 100 | 'all'
+
+export const DEFAULT_SCAN_DEPTH: ScanDepth = 25
+
 export interface AvailabilityResult {
   status: AvailabilityStatus
   /** Provider id, e.g. "csrin" or "mock". */
@@ -462,6 +507,10 @@ export interface AvailabilityResult {
   builds: BuildCandidate[]
   message?: string
   buildInfo?: SteamBuildInfo
+  /** How many topic pages were scanned in this check. */
+  scannedPages?: number
+  /** Total pages in the topic when known. */
+  totalPages?: number
   /** Unix ms */
   checkedAt: number
 }
@@ -470,6 +519,10 @@ export interface AvailabilityProgress {
   requestId: string
   stage: string
   detail?: string
+  /** Completion ratio 0..1 when total pages are known. */
+  progress?: number
+  /** Intermediate result streamed while scanning older pages on large topics. */
+  partial?: AvailabilityResult
 }
 
 export type AuthState = 'unknown' | 'signed-in' | 'signed-out' | 'error'
@@ -479,4 +532,92 @@ export interface AuthStatus {
   username?: string
   message?: string
   checkedAt?: number
+}
+
+// ---------------------------------------------------------------------------
+// Library
+// ---------------------------------------------------------------------------
+
+/** Where the library logo sits on the hero, from Steam's app info. */
+export interface LogoPosition {
+  /** 'BottomLeft', 'UpperLeft', 'CenterCenter', 'UpperCenter' or 'BottomCenter'. */
+  pinned: string
+  widthPct: number
+  heightPct: number
+}
+
+/** Steam artwork for a library game. Every field is optional: small apps lack some. */
+export interface LibraryArt {
+  icon?: string
+  hero?: string
+  logo?: string
+  logoPosition?: LogoPosition
+  /** Tall 600x900 cover. */
+  capsule?: string
+  header?: string
+  /** Executables Steam launches on Windows, relative to the install folder. */
+  steamExecutables?: string[]
+  fetchedAt: number
+}
+
+/** How the launch target was picked. */
+export type ExecutableSource = 'steam' | 'guess' | 'user'
+
+export interface LibraryGame {
+  id: string
+  name: string
+  appId?: number
+  version?: string
+  flavor?: string
+  /** Absolute install folder. */
+  folder: string
+  /** The Downloads entry this came from. */
+  downloadId?: string
+  addedAt: number
+  favorite: boolean
+  /** Launch target, relative to `folder`. */
+  executable?: string
+  executableSource?: ExecutableSource
+  lastPlayedAt?: number
+  /** Total play time Scout measured, in ms. */
+  playtimeMs: number
+  /** gbe_fork state copied from the download, when it was patched. */
+  emulator?: EmulatorRecord['state']
+  art?: LibraryArt
+  /** Live, not saved: the game process Scout started is still running. */
+  running?: boolean
+  /** Live, not saved: false when the folder was moved or deleted. */
+  installed?: boolean
+}
+
+export interface GameExecutable {
+  /** Relative to the game folder, with backslashes on Windows. */
+  path: string
+  size: number
+  /** True for the one Scout would pick. */
+  recommended?: boolean
+  /** Steam names this executable in its launch options. */
+  steam?: boolean
+}
+
+export type GameNewsKind = 'major' | 'update' | 'patch' | 'news' | 'event' | 'release' | 'sale' | 'stream'
+
+export interface GameNewsItem {
+  id: string
+  title: string
+  kind: GameNewsKind
+  /** Unix ms. */
+  date: number
+  summary?: string
+  /** Event cover image. */
+  image?: string
+  /** Post body as HTML built from Steam's BBCode. Sanitize before rendering. */
+  bodyHtml: string
+  url: string
+}
+
+export interface GameNewsPage {
+  items: GameNewsItem[]
+  /** Offset for the next page, or null at the end. */
+  next: number | null
 }

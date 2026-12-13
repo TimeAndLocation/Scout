@@ -1,0 +1,743 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
+import {
+  AlertTriangle,
+  ChevronDown,
+  FileCog,
+  FolderOpen,
+  FolderPlus,
+  Library,
+  Play,
+  RefreshCw,
+  Search,
+  Settings,
+  ShoppingBag,
+  Square,
+  Star,
+  Trash2,
+  X
+} from 'lucide-react'
+import type { GameExecutable, LibraryGame } from '@shared/types'
+import { api, errorInfo } from '@renderer/lib/api'
+import { formatBytes } from '@renderer/lib/downloads'
+import { formatDate } from '@renderer/lib/format'
+import { formatPlayed, formatPlaytime, remember, remembered, useLibrary, useLibraryReady } from '@renderer/lib/library'
+import { useDismiss } from '@renderer/lib/useDismiss'
+import { Dialog } from '@renderer/components/Dialog'
+import { GameNews } from '@renderer/components/GameNews'
+import { Select } from '@renderer/components/Select'
+import { Segmented, Spinner, StatePanel } from '@renderer/components/ui'
+
+type Filter = 'all' | 'favorites' | 'played'
+type Sort = 'name' | 'played' | 'added'
+
+const FILTERS = ['all', 'favorites', 'played'] as const
+const SORTS = ['name', 'played', 'added'] as const
+
+/** The game shown when the Library tab opens again. */
+let lastSelected: string | undefined
+
+function sortGames(list: LibraryGame[], sort: Sort): LibraryGame[] {
+  const byName = (a: LibraryGame, b: LibraryGame): number => a.name.localeCompare(b.name, 'en', { sensitivity: 'base', numeric: true })
+  return [...list].sort((a, b) =>
+    sort === 'played'
+      ? (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0) || byName(a, b)
+      : sort === 'added'
+        ? b.addedAt - a.addedAt || byName(a, b)
+        : byName(a, b)
+  )
+}
+
+// ---------------------------------------------------------------- sidebar
+
+function GameIcon({ game, size = 20 }: { game: LibraryGame; size?: number }): ReactNode {
+  const [broken, setBroken] = useState(false)
+  const src = game.art?.icon
+  if (src && !broken) {
+    return <img className="lib-icon" src={src} alt="" width={size} height={size} onError={() => setBroken(true)} />
+  }
+  return (
+    <span className="lib-icon letter" style={{ width: size, height: size }} aria-hidden>
+      {game.name.replace(/^the\s+/i, '').charAt(0).toUpperCase()}
+    </span>
+  )
+}
+
+function GameRow({ game, selected, showVersion }: { game: LibraryGame; selected: boolean; showVersion: boolean }): ReactNode {
+  return (
+    <Link
+      to={`/library/${game.id}`}
+      replace
+      className={`lib-row${selected ? ' selected' : ''}${game.installed === false ? ' missing' : ''}`}
+      aria-current={selected ? 'page' : undefined}
+      data-id={game.id}
+    >
+      <GameIcon game={game} />
+      <span className="lib-row-name">
+        {game.name}
+        {showVersion && game.version && <small> {game.version}</small>}
+      </span>
+      {game.running ? (
+        <span className="lib-row-state running">Running</span>
+      ) : game.installed === false ? (
+        <span className="lib-row-state">Missing</span>
+      ) : null}
+    </Link>
+  )
+}
+
+function Section({ title, games, selectedId, duplicates }: { title: string; games: LibraryGame[]; selectedId?: string; duplicates: Set<string> }): ReactNode {
+  const [open, setOpen] = useState(true)
+  if (!games.length) return null
+  return (
+    <div className="lib-section">
+      <button className="lib-section-title" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <ChevronDown size={13} />
+        {title}
+        <span className="num">({games.length})</span>
+      </button>
+      {open &&
+        games.map((game) => (
+          <GameRow key={game.id} game={game} selected={game.id === selectedId} showVersion={duplicates.has(game.name.toLowerCase())} />
+        ))}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- dialogs
+
+function ExecutableDialog({ game, onClose }: { game: LibraryGame; onClose(): void }): ReactNode {
+  const query = useQuery({ queryKey: ['executables', game.id, game.folder], queryFn: () => api.library.executables(game.id) })
+  const [chosen, setChosen] = useState<string | undefined>(game.executable)
+  const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState(false)
+
+  async function run(task: () => Promise<unknown>): Promise<void> {
+    setBusy(true)
+    setError(undefined)
+    try {
+      if (await task()) onClose()
+    } catch (err) {
+      setError(errorInfo(err).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const list: GameExecutable[] = query.data ?? []
+
+  return (
+    <Dialog
+      title="Choose the executable"
+      sub={`What Play starts for ${game.name}.`}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn ghost" onClick={() => void run(() => api.library.browseExecutable(game.id))} disabled={busy}>
+            <FolderOpen size={15} /> Browse…
+          </button>
+          <span className="spacer" />
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            className="btn primary"
+            disabled={busy || !chosen || chosen === game.executable}
+            onClick={() => void run(() => api.library.setExecutable(game.id, chosen!))}
+          >
+            Use this file
+          </button>
+        </>
+      }
+    >
+      {error && <p className="form-error">{error}</p>}
+      {query.isPending ? (
+        <Spinner label="Looking for programs" />
+      ) : query.isError ? (
+        <p className="form-error">{errorInfo(query.error).message}</p>
+      ) : !list.length ? (
+        <p className="muted">No .exe files in this folder. Use Browse to pick one.</p>
+      ) : (
+        <div className="exe-list" role="radiogroup" aria-label="Executables">
+          {list.map((file) => (
+            <label key={file.path} className={`exe-option${chosen === file.path ? ' checked' : ''}`}>
+              <input type="radio" name="exe" checked={chosen === file.path} onChange={() => setChosen(file.path)} />
+              <span className="exe-path">
+                <strong>{file.path.split(/[\\/]/).pop()}</strong>
+                <small>{file.path}</small>
+              </span>
+              {file.steam && <span className="badge info">Steam launches this</span>}
+              {!file.steam && file.recommended && <span className="badge">Scout's pick</span>}
+              <span className="exe-size num">{formatBytes(file.size)}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </Dialog>
+  )
+}
+
+function RemoveDialog({ game, onClose, onRemoved }: { game: LibraryGame; onClose(): void; onRemoved(): void }): ReactNode {
+  const [deleteFiles, setDeleteFiles] = useState(false)
+  const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState(false)
+
+  async function remove(): Promise<void> {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await api.library.remove(game.id, deleteFiles)
+      onRemoved()
+    } catch (err) {
+      setError(errorInfo(err).message)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog
+      title={`Remove ${game.name}?`}
+      sub="It leaves the library. Play time and favorites for it are lost."
+      onClose={onClose}
+      footer={
+        <>
+          <span className="spacer" />
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary danger-fill" onClick={() => void remove()} disabled={busy}>
+            {busy && <Spinner />}
+            {deleteFiles ? 'Remove and delete' : 'Remove'}
+          </button>
+        </>
+      }
+    >
+      {error && <p className="form-error">{error}</p>}
+      <label className="check-line">
+        <input type="checkbox" checked={deleteFiles} onChange={(event) => setDeleteFiles(event.target.checked)} disabled={game.installed === false} />
+        <span>
+          Also move the game folder to the Recycle Bin
+          <small className="dl-path">{game.folder}</small>
+        </span>
+      </label>
+    </Dialog>
+  )
+}
+
+// ---------------------------------------------------------------- viewer
+
+const PIN: Record<string, { justify: string; align: string }> = {
+  BottomLeft: { justify: 'flex-start', align: 'flex-end' },
+  UpperLeft: { justify: 'flex-start', align: 'flex-start' },
+  CenterCenter: { justify: 'center', align: 'center' },
+  UpperCenter: { justify: 'center', align: 'flex-start' },
+  BottomCenter: { justify: 'center', align: 'flex-end' }
+}
+
+function Hero({ game }: { game: LibraryGame }): ReactNode {
+  const [heroBroken, setHeroBroken] = useState(false)
+  const [logoBroken, setLogoBroken] = useState(false)
+  useEffect(() => {
+    setHeroBroken(false)
+    setLogoBroken(false)
+  }, [game.id])
+  const art = game.art
+  const hero = !heroBroken ? art?.hero : undefined
+  const fallback = !hero ? (art?.header ?? art?.capsule) : undefined
+  const pin = PIN[art?.logoPosition?.pinned ?? 'BottomLeft'] ?? PIN.BottomLeft
+  const logo = art?.logo && !logoBroken ? art.logo : undefined
+
+  return (
+    <div className={`lib-hero${hero ? '' : ' plain'}`}>
+      {hero && <img className="lib-hero-img" src={hero} alt="" onError={() => setHeroBroken(true)} />}
+      {fallback && <img className="lib-hero-img blurred" src={fallback} alt="" />}
+      <div className="lib-logo-area" style={{ justifyContent: pin.justify, alignItems: pin.align }}>
+        {logo ? (
+          <img
+            className="lib-logo"
+            src={logo}
+            alt={game.name}
+            style={{
+              width: `${Math.min(art?.logoPosition?.widthPct ?? 45, 60)}%`,
+              height: `${Math.min(art?.logoPosition?.heightPct ?? 55, 80)}%`,
+              objectPosition: `${pin.justify === 'center' ? 'center' : 'left'} ${pin.align === 'flex-start' ? 'top' : pin.align === 'center' ? 'center' : 'bottom'}`
+            }}
+            onError={() => setLogoBroken(true)}
+          />
+        ) : (
+          <h1 className="lib-hero-title">{game.name}</h1>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Manage({ game, onExecutable, onRemove }: { game: LibraryGame; onExecutable(): void; onRemove(): void }): ReactNode {
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  const ref = useDismiss(open, close)
+  const navigate = useNavigate()
+  const [error, setError] = useState<string>()
+
+  const item = (label: string, icon: ReactNode, action: () => void | Promise<unknown>, className = ''): ReactNode => (
+    <button
+      className={`lib-menu-item ${className}`}
+      role="menuitem"
+      onClick={async () => {
+        setOpen(false)
+        setError(undefined)
+        try {
+          await action()
+        } catch (err) {
+          setError(errorInfo(err).message)
+        }
+      }}
+    >
+      {icon}
+      {label}
+    </button>
+  )
+
+  return (
+    <div className="popover-anchor" ref={ref}>
+      <button className="lib-bar-btn" aria-label="Manage" title="Manage" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <Settings size={18} />
+      </button>
+      {open && (
+        <div className="popover lib-menu" role="menu">
+          {item('Choose executable…', <FileCog size={15} />, onExecutable)}
+          {item('Show in folder', <FolderOpen size={15} />, () => api.library.reveal(game.id))}
+          {game.appId && item('Store page', <ShoppingBag size={15} />, () => navigate(`/game/${game.appId}`))}
+          <hr />
+          {item('Remove from library…', <Trash2 size={15} />, onRemove, 'danger')}
+        </div>
+      )}
+      {error && (
+        <p className="lib-float-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function PlayButton({ game, onNeedsExecutable }: { game: LibraryGame; onNeedsExecutable(): void }): ReactNode {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  useEffect(() => setError(undefined), [game.id])
+
+  async function act(task: () => Promise<unknown>): Promise<void> {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await task()
+    } catch (err) {
+      setError(errorInfo(err).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const missing = game.installed === false
+  return (
+    <div className="play-wrap">
+      {game.running ? (
+        <button className="play-btn stop" onClick={() => void act(() => api.library.stop(game.id))} disabled={busy}>
+          {busy ? <Spinner /> : <Square size={16} fill="currentColor" />}
+          Stop
+        </button>
+      ) : !game.executable && !missing ? (
+        <button className="play-btn" onClick={onNeedsExecutable}>
+          <FileCog size={18} />
+          Choose executable
+        </button>
+      ) : (
+        <button className="play-btn" onClick={() => void act(() => api.library.launch(game.id))} disabled={busy || missing}>
+          {busy ? <Spinner /> : <Play size={18} fill="currentColor" />}
+          Play
+        </button>
+      )}
+      {error && (
+        <p className="lib-float-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
+
+function InfoCard({ game, onExecutable }: { game: LibraryGame; onExecutable(): void }): ReactNode {
+  const source =
+    game.executableSource === 'steam' ? "From Steam's launch options" : game.executableSource === 'user' ? 'Chosen by you' : 'Picked by Scout'
+  return (
+    <div className="lib-card">
+      <h3>Install</h3>
+      <dl className="lib-facts">
+        <dt>Folder</dt>
+        <dd>
+          <button className="link-btn dl-path" onClick={() => void api.library.reveal(game.id).catch(() => undefined)} title="Show in folder">
+            {game.folder}
+          </button>
+        </dd>
+        <dt>Starts</dt>
+        <dd>
+          {game.executable ? (
+            <>
+              <span className="dl-path">{game.executable}</span>
+              <small>{source}</small>
+            </>
+          ) : (
+            'Nothing chosen'
+          )}
+          <button className="link-btn" onClick={onExecutable}>
+            Change
+          </button>
+        </dd>
+        {game.flavor && (
+          <>
+            <dt>Build</dt>
+            <dd>{game.flavor}</dd>
+          </>
+        )}
+        {game.emulator && (
+          <>
+            <dt>Emulator</dt>
+            <dd>{game.emulator === 'applied' ? 'gbe_fork applied' : game.emulator === 'restored' ? 'Original files restored' : game.emulator === 'failed' ? 'gbe_fork failed' : 'Not needed'}</dd>
+          </>
+        )}
+        <dt>Added</dt>
+        <dd>{formatDate(game.addedAt)}</dd>
+      </dl>
+    </div>
+  )
+}
+
+function AboutCard({ appId }: { appId: number }): ReactNode {
+  const { data } = useQuery({ queryKey: ['details', appId], queryFn: () => api.steam.details(appId), staleTime: 30 * 60_000, retry: 0 })
+  if (!data) return null
+  return (
+    <div className="lib-card">
+      <h3>About</h3>
+      {data.shortDescription && <p className="lib-about">{data.shortDescription}</p>}
+      <dl className="lib-facts">
+        {data.developers.length > 0 && (
+          <>
+            <dt>Developer</dt>
+            <dd>{data.developers.join(', ')}</dd>
+          </>
+        )}
+        {data.releaseDate.date && (
+          <>
+            <dt>Released</dt>
+            <dd>{data.releaseDate.date}</dd>
+          </>
+        )}
+        {data.genres.length > 0 && (
+          <>
+            <dt>Genre</dt>
+            <dd>{data.genres.slice(0, 3).join(', ')}</dd>
+          </>
+        )}
+      </dl>
+      <Link className="btn sm lib-store-link" to={`/game/${appId}`}>
+        <ShoppingBag size={14} /> Store page
+      </Link>
+    </div>
+  )
+}
+
+function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void }): ReactNode {
+  const [dialog, setDialog] = useState<'exe' | 'remove'>()
+  const [favError, setFavError] = useState<string>()
+  const viewRef = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    viewRef.current?.scrollTo({ top: 0 })
+    setDialog(undefined)
+    setFavError(undefined)
+  }, [game.id])
+
+  const toggleFavorite = (): void => {
+    setFavError(undefined)
+    api.library.setFavorite(game.id, !game.favorite).catch((err) => setFavError(errorInfo(err).message))
+  }
+
+  return (
+    <section className="lib-view" ref={viewRef} aria-label={game.name}>
+      <Hero game={game} />
+
+      <div className="lib-bar">
+        <PlayButton game={game} onNeedsExecutable={() => setDialog('exe')} />
+        <dl className="lib-stats">
+          <div>
+            <dt>Last played</dt>
+            <dd>{game.running ? 'Now' : formatPlayed(game.lastPlayedAt)}</dd>
+          </div>
+          <div>
+            <dt>Play time</dt>
+            <dd className="num">{formatPlaytime(game.playtimeMs)}</dd>
+          </div>
+          {game.version && (
+            <div>
+              <dt>Version</dt>
+              <dd title={game.version}>{game.version}</dd>
+            </div>
+          )}
+        </dl>
+        <span className="spacer" />
+        <button
+          className={`lib-bar-btn fav${game.favorite ? ' on' : ''}`}
+          onClick={toggleFavorite}
+          aria-pressed={game.favorite}
+          aria-label={game.favorite ? 'Remove from favorites' : 'Add to favorites'}
+          title={favError ?? (game.favorite ? 'Remove from favorites' : 'Add to favorites')}
+        >
+          <Star size={18} fill={game.favorite ? 'currentColor' : 'none'} />
+        </button>
+        <Manage game={game} onExecutable={() => setDialog('exe')} onRemove={() => setDialog('remove')} />
+      </div>
+
+      {game.installed === false && (
+        <div className="lib-alert" role="status">
+          <AlertTriangle size={16} />
+          <span>
+            The game folder was moved or deleted: <span className="dl-path">{game.folder}</span>
+          </span>
+          <button className="btn sm" onClick={() => setDialog('remove')}>
+            Remove from library
+          </button>
+        </div>
+      )}
+
+      <div className="lib-body">
+        <div className="lib-main">
+          {game.appId ? (
+            <GameNews appId={game.appId} />
+          ) : (
+            <StatePanel compact title="No Steam app linked">
+              Scout could not match this folder to a Steam game, so there is no news or artwork for it.
+            </StatePanel>
+          )}
+        </div>
+        <aside className="lib-aside">
+          <InfoCard game={game} onExecutable={() => setDialog('exe')} />
+          {game.appId && <AboutCard appId={game.appId} />}
+        </aside>
+      </div>
+
+      {dialog === 'exe' && <ExecutableDialog game={game} onClose={() => setDialog(undefined)} />}
+      {dialog === 'remove' && (
+        <RemoveDialog
+          game={game}
+          onClose={() => setDialog(undefined)}
+          onRemoved={() => {
+            setDialog(undefined)
+            onRemoved()
+          }}
+        />
+      )}
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------- page
+
+export function LibraryPage(): ReactNode {
+  const games = useLibrary()
+  const ready = useLibraryReady()
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const [query, setQuery] = useState('')
+  const [filter, setFilterState] = useState<Filter>(() => remembered('library.filter', 'all', FILTERS))
+  const [sort, setSortState] = useState<Sort>(() => remembered('library.sort', 'name', SORTS))
+  const [adding, setAdding] = useState(false)
+  const [addError, setAddError] = useState<string>()
+  const listRef = useRef<HTMLDivElement>(null)
+
+  const setFilter = (value: Filter): void => {
+    setFilterState(value)
+    remember('library.filter', value)
+  }
+  const setSort = (value: Sort): void => {
+    setSortState(value)
+    remember('library.sort', value)
+  }
+
+  const visible = useMemo(() => {
+    const term = query.trim().toLowerCase()
+    const list = games.filter(
+      (game) =>
+        (!term || game.name.toLowerCase().includes(term)) &&
+        (filter !== 'favorites' || game.favorite) &&
+        (filter !== 'played' || !!game.lastPlayedAt)
+    )
+    return sortGames(list, sort)
+  }, [games, query, filter, sort])
+
+  const duplicates = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const game of games) counts.set(game.name.toLowerCase(), (counts.get(game.name.toLowerCase()) ?? 0) + 1)
+    return new Set([...counts].filter(([, count]) => count > 1).map(([name]) => name))
+  }, [games])
+
+  const favorites = filter === 'all' ? visible.filter((game) => game.favorite) : []
+  const selected = games.find((game) => game.id === id)
+  useEffect(() => {
+    if (selected) {
+      lastSelected = selected.id
+      return
+    }
+    if (!games.length) return
+    const next = games.find((game) => game.id === lastSelected) ?? sortGames(games, sort)[0]
+    navigate(`/library/${next.id}`, { replace: true })
+  }, [selected, games, sort, navigate])
+
+  // Arrow keys move through the rows in the order they appear.
+  const onListKey = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('.lib-row') ?? [])]
+    if (!rows.length) return
+    event.preventDefault()
+    let index = rows.indexOf(document.activeElement as HTMLElement)
+    if (index < 0) index = rows.findIndex((row) => row.dataset.id === selected?.id)
+    const next = rows[Math.min(rows.length - 1, Math.max(0, index + (event.key === 'ArrowDown' ? 1 : -1)))]
+    next.focus()
+    next.scrollIntoView({ block: 'nearest' })
+    if (next.dataset.id) navigate(`/library/${next.dataset.id}`, { replace: true })
+  }
+
+  async function addFolder(): Promise<void> {
+    setAdding(true)
+    setAddError(undefined)
+    try {
+      const game = await api.library.addFolder()
+      if (game) navigate(`/library/${game.id}`, { replace: true })
+    } catch (err) {
+      setAddError(errorInfo(err).message)
+    } finally {
+      setAdding(false)
+    }
+  }
+
+  if (!ready) {
+    return (
+      <div className="library loading">
+        <Spinner label="Loading library" />
+      </div>
+    )
+  }
+
+  if (!games.length) {
+    return (
+      <div className="page">
+        <StatePanel
+          icon={<Library size={28} />}
+          title="Your library is empty"
+          actions={
+            <>
+              <Link className="btn primary" to="/">
+                Browse the store
+              </Link>
+              <button className="btn" onClick={() => void addFolder()} disabled={adding}>
+                {adding ? <Spinner /> : <FolderPlus size={15} />} Add a game folder
+              </button>
+            </>
+          }
+        >
+          {addError ?? 'Games you download show up here once they finish and extract. You can also add a folder with a game you already have.'}
+        </StatePanel>
+      </div>
+    )
+  }
+
+  return (
+    <div className="library">
+      <aside className="lib-side" aria-label="Games">
+        <div className="lib-filters">
+          <div className="lib-search">
+            <Search size={15} />
+            <input
+              className="input"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search library"
+              aria-label="Search library"
+              onKeyDown={(event) => event.key === 'Escape' && setQuery('')}
+            />
+            {query && (
+              <button className="icon-btn" onClick={() => setQuery('')} aria-label="Clear search">
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <div className="lib-filter-row">
+            <Segmented<Filter>
+              label="Filter"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'favorites', label: 'Favorites' },
+                { value: 'played', label: 'Played' }
+              ]}
+            />
+            <Select<Sort>
+              label="Sort"
+              value={sort}
+              onChange={setSort}
+              align="right"
+              className="lib-sort"
+              options={[
+                { value: 'name', label: 'A to Z' },
+                { value: 'played', label: 'Last played' },
+                { value: 'added', label: 'Recently added' }
+              ]}
+            />
+          </div>
+        </div>
+
+        <div className="lib-list" ref={listRef} onKeyDown={onListKey}>
+          {!visible.length ? (
+            <p className="lib-empty">{query ? `No games match "${query}".` : filter === 'favorites' ? 'Star a game to see it here.' : 'No games played yet.'}</p>
+          ) : (
+            <>
+              <Section title="Favorites" games={favorites} selectedId={selected?.id} duplicates={duplicates} />
+              <Section
+                title={filter === 'favorites' ? 'Favorites' : filter === 'played' ? 'Played' : 'All games'}
+                games={visible}
+                selectedId={selected?.id}
+                duplicates={duplicates}
+              />
+            </>
+          )}
+        </div>
+
+        <div className="lib-side-foot">
+          <button className="btn ghost sm" onClick={() => void addFolder()} disabled={adding} title={addError}>
+            {adding ? <Spinner /> : <FolderPlus size={14} />} Add a game folder
+          </button>
+          <button
+            className="icon-btn"
+            title="Fetch artwork again"
+            aria-label="Fetch artwork again"
+            onClick={() => void api.library.refresh().catch((err) => setAddError(errorInfo(err).message))}
+          >
+            <RefreshCw size={14} />
+          </button>
+        </div>
+        {addError && (
+          <p className="lib-side-error" role="alert">
+            {addError}
+          </p>
+        )}
+      </aside>
+
+      {selected ? (
+        <GameView key={selected.id} game={selected} onRemoved={() => navigate('/library', { replace: true })} />
+      ) : (
+        <section className="lib-view" />
+      )}
+    </div>
+  )
+}

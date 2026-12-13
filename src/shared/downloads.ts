@@ -131,7 +131,9 @@ export function findPasswords(...texts: Array<string | undefined>): string[] {
         const before = line.slice(0, match.index)
         if (/\b(?:no|without|any|wrong|forgot|forgotten|your)\s*$/i.test(before)) continue
         const rest = line.slice(match.index! + match[0].length)
-        const parts = rest.match(/^\s*(?:\(s\))?\s*(?:for\b[^:=\n]{0,30}(?=[:=]))?\s*(is\b)?\s*([:=–—-]+)?\s*(.*)$/i)
+        const parts = rest.match(
+          /^\s*(?:\(s\)|\([^)\n]{1,24}\)(?=\s+(?:for|to|of|is)\b|\s*(?:[-=]>|[:=–—-])))?\s*(?:(?:for|to|of)\b[^:=\n]{0,40}?(?=\s+is\b|\s*[:=]|\s+[-–—=]+>?\s))?\s*(is\b)?\s*([-=]>|[:=–—-]+)?\s*(.*)$/i
+        )
         if (!parts) continue
         const [, is, separator, value] = parts
         // Short labels ("pass", "pw") need ":" / "=" / "is", or "pass the check" would count.

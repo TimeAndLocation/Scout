@@ -9,14 +9,17 @@ import {
   Download,
   ExternalLink,
   FileDown,
+  Globe,
   Link2,
   LogIn,
   Magnet,
+  PackageSearch,
   RotateCw,
   SearchX
 } from 'lucide-react'
 import { linkAction, mirrorParts } from '@shared/downloads'
-import type { BuildCandidate, BuildMatchStatus, BuildUpload, DownloadLink, ForumTopic, LinkKind, TorrentClient, Uploader } from '@shared/types'
+import { mirrorRank } from '@shared/hosts'
+import type { BuildCandidate, BuildMatchStatus, BuildUpload, DownloadLink, ForumTopic, LinkKind, ScanDepth, TorrentClient, Uploader } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { isActive, useDownloads, useTorrentClients } from '@renderer/lib/downloads'
 import { useSettings } from '@renderer/lib/settings'
@@ -80,7 +83,7 @@ function TrustBadge({ uploader }: { uploader: Uploader }): ReactNode {
   return <span className={`badge ${tone}`} title={uploader.reasons.join('\n')}>{label}</span>
 }
 
-function UploadInfo({ upload }: { upload: BuildUpload }): ReactNode {
+function UploadInfo({ upload, showPasswords = false }: { upload: BuildUpload; showPasswords?: boolean }): ReactNode {
   const { uploader, postedAt, flavor, patchReason } = upload
   return (
     <div className="upload-info">
@@ -95,6 +98,17 @@ function UploadInfo({ upload }: { upload: BuildUpload }): ReactNode {
         {patchReason && patchReason !== flavor && <span>{patchReason}</span>}
       </div>
       {uploader && <p>{uploader.reasons.join(', ')}</p>}
+      {showPasswords && upload.passwords?.length ? (
+        <p className="build-password">
+          <span>Password</span>
+          {upload.passwords.map((password) => (
+            <span key={password} className="build-password-value">
+              <code>{password}</code>
+              <CopyButton text={password} />
+            </span>
+          ))}
+        </p>
+      ) : null}
     </div>
   )
 }
@@ -139,7 +153,10 @@ function useLinkActions(build: BuildCandidate) {
         const result = await api.torrent.open(link.url, target)
         return { kind: 'done', text: result === 'browser' ? 'Opened in browser' : 'Sent to torrent client' }
       }
-      await api.openExternal(link.url)
+      await api.downloads.openBrowser({
+        game: game.name, version: build.label, appId: game.appId, flavor: upload.flavor ?? build.flavor,
+        links: upload.links, selected: index, notes: upload.notes, passwords: upload.passwords
+      })
       return undefined
     } catch (error) {
       return { kind: 'error', text: errorInfo(error).message }
@@ -150,7 +167,7 @@ function useLinkActions(build: BuildCandidate) {
     const link = upload.links[index]
     const action = linkAction(link)
     if (action === 'torrent') return torrentLabel
-    if (action === 'browser') return 'Open in browser'
+    if (action === 'browser') return 'Open in Scout'
     try {
       const parts = mirrorParts(upload.links, index).length
       return parts > 1 ? `Download ${parts} parts` : 'Download'
@@ -180,7 +197,7 @@ function LinkRow({ build, upload, index, onDone }: { build: BuildCandidate; uplo
   const [busy, setBusy] = useState(false)
   const link = upload.links[index]
   const action = linkAction(link)
-  const existing = action === 'download' ? inDownloads(link) : undefined
+  const existing = action !== 'torrent' ? inDownloads(link) : undefined
 
   async function go(client?: string): Promise<void> {
     if (existing) return navigate('/downloads')
@@ -221,10 +238,28 @@ function LinkRow({ build, upload, index, onDone }: { build: BuildCandidate; uplo
   )
 }
 
-/** The main button's link: the first unwarned mirror Scout can act on, else the first unwarned one. */
+/** The main button's link: the best unwarned mirror Scout can act on, else the first unwarned one. */
 function mainLink(links: DownloadLink[]): number {
-  const usable = links.findIndex((link) => !link.hostWarning && linkAction(link) !== 'browser')
-  return usable >= 0 ? usable : links.findIndex((link) => !link.hostWarning)
+  let bestHost = -1
+  let bestRank = Number.POSITIVE_INFINITY
+  let firstUsable = -1
+  let firstUnwarned = -1
+  for (let i = 0; i < links.length; i++) {
+    const link = links[i]
+    if (link.hostWarning) continue
+    if (firstUnwarned < 0) firstUnwarned = i
+    const action = linkAction(link)
+    if (action === 'browser') continue
+    if (firstUsable < 0) firstUsable = i
+    if (action === 'download') {
+      const rank = mirrorRank(link.url)
+      if (rank < bestRank) {
+        bestRank = rank
+        bestHost = i
+      }
+    }
+  }
+  return bestHost >= 0 ? bestHost : firstUsable >= 0 ? firstUsable : firstUnwarned
 }
 
 function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: boolean }): ReactNode {
@@ -240,7 +275,7 @@ function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: bool
   const index = build.uploader?.trust !== 'flagged' ? mainLink(preferred.links) : -1
   const direct = index >= 0 ? preferred.links[index] : undefined
   const action = direct && linkAction(direct)
-  const existing = direct && action === 'download' ? inDownloads(direct) : undefined
+  const existing = direct && action !== 'torrent' ? inDownloads(direct) : undefined
   const cls = `btn sm${primary && direct ? ' primary' : ''}`
 
   function toggle(): void {
@@ -270,7 +305,7 @@ function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: bool
   const mainLabel = !direct ? 'Review links' : existing ? 'In Downloads' : mainState?.kind === 'done' ? 'Added' :
     action === 'download' ? 'Download' : action === 'torrent' ? 'Torrent' : 'Open'
   const mainIcon = !direct ? <AlertTriangle size={14} /> : busy ? <Spinner /> : mainState?.kind === 'done' || existing ? <Check size={14} /> :
-    action === 'torrent' ? <Magnet size={14} /> : action === 'browser' ? <ExternalLink size={14} /> : <Download size={14} />
+    action === 'torrent' ? <Magnet size={14} /> : action === 'browser' ? <Globe size={14} /> : <Download size={14} />
 
   return (
     <div className="popover-anchor download-split" ref={ref}>
@@ -294,7 +329,7 @@ function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: bool
           {uploads.map((upload, uploadIndex) => (
             <div className="upload-group" key={upload.id}>
               {uploadIndex === 0 && direct && uploads.length > 1 && <div className="upload-pick">Recommended</div>}
-              <UploadInfo upload={upload} />
+              <UploadInfo upload={upload} showPasswords />
               {upload.links.map((link, linkIndex) => (
                 <LinkRow key={link.url} build={build} upload={upload} index={linkIndex} onDone={close} />
               ))}
@@ -411,6 +446,98 @@ function BuildTable({ builds, compared }: { builds: BuildCandidate[]; compared: 
   )
 }
 
+export const SCAN_DEPTH_OPTIONS: Array<{ value: ScanDepth; label: string }> = [
+  { value: 25, label: 'Last 25 pages' },
+  { value: 50, label: 'Last 50 pages' },
+  { value: 100, label: 'Last 100 pages' },
+  { value: 'all', label: 'Full scan' }
+]
+
+export function scanDepthToMaxPages(depth: ScanDepth): number | undefined {
+  return depth === 'all' ? undefined : depth
+}
+
+interface CheckAvailabilityButtonProps {
+  label: string
+  runningLabel?: string
+  running: boolean
+  disabled?: boolean
+  size?: 'md' | 'lg'
+  depth: ScanDepth
+  onCheck(depth: ScanDepth): void
+}
+
+/** Primary availability button with a connected scan-depth dropdown arrow. */
+export function CheckAvailabilityButton({
+  label,
+  runningLabel = 'Checking…',
+  running,
+  disabled,
+  size = 'md',
+  depth,
+  onCheck
+}: CheckAvailabilityButtonProps): ReactNode {
+  const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
+  const ref = useDismiss(open, close)
+  const current = SCAN_DEPTH_OPTIONS.find((option) => option.value === depth) ?? SCAN_DEPTH_OPTIONS[0]
+  const cls = `btn primary${size === 'lg' ? ' lg' : ''}`
+  const isDisabled = !!(disabled || running)
+
+  return (
+    <div className="popover-anchor check-split" ref={ref}>
+      <button
+        type="button"
+        className={`${cls} check-btn`}
+        disabled={isDisabled}
+        title={current.label}
+        onClick={() => {
+          setOpen(false)
+          onCheck(depth)
+        }}
+      >
+        <PackageSearch size={size === 'lg' ? 17 : 16} />
+        {running ? runningLabel : label}
+      </button>
+      <button
+        type="button"
+        className={`${cls} check-options`}
+        disabled={isDisabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Scan depth: ${current.label}`}
+        title={`Scan depth: ${current.label}`}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <ChevronDown size={size === 'lg' ? 15 : 14} />
+      </button>
+      {open && (
+        <div role="menu" aria-label="Scan depth" className="popover select-menu check-menu">
+          {SCAN_DEPTH_OPTIONS.map((option) => {
+            const selected = option.value === depth
+            return (
+              <button
+                key={String(option.value)}
+                type="button"
+                role="menuitemradio"
+                aria-checked={selected}
+                className={`check-menu-item${selected ? ' selected' : ''}`}
+                onClick={() => {
+                  setOpen(false)
+                  onCheck(option.value)
+                }}
+              >
+                <span>{option.label}</span>
+                {selected && <Check size={14} />}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 interface AvailabilityPanelProps {
   state: CheckState
   onRun(): void
@@ -429,7 +556,8 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
 
   if (state.status === 'idle') return null
 
-  const result = state.status === 'done' ? state.result : undefined
+  const done = state.status === 'done'
+  const result = done ? state.result : state.status === 'running' ? state.partial : undefined
   const topicName = result?.topic?.title.replace(/^\s*(?:\[[^\]]*\]\s*)+/, '').trim()
   const gameRef: GameRef = {
     name: game?.name || topicName || 'Unknown game',
@@ -447,31 +575,46 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
         )}
         {result && (
           <span className="meta">
-            <span>Checked {formatRelative(result.checkedAt)}</span>
+            {done && result.scannedPages !== undefined && result.totalPages !== undefined && result.scannedPages < result.totalPages && (
+              <span>Last {result.scannedPages} of {result.totalPages} pages</span>
+            )}
+            {done && <span>Checked {formatRelative(result.checkedAt)}</span>}
             {result.topic && (
               <button className="btn ghost sm" onClick={openExternal(result.topic.url)} title={result.topic.title}>
                 Open topic
                 <ExternalLink size={12} />
               </button>
             )}
-            <button className="icon-btn" onClick={onRun} aria-label="Check again" title="Check again">
-              <RotateCw size={14} />
-            </button>
+            {done && (
+              <button className="icon-btn" onClick={onRun} aria-label="Check again" title="Check again">
+                <RotateCw size={14} />
+              </button>
+            )}
           </span>
         )}
       </header>
 
       {state.status === 'running' && (
         <>
-          <div className="progress-track" />
-          <div className="avail-progress">
+          {typeof state.progress === 'number' && state.progress > 0 && state.progress < 1 ? (
+            <div className="progress-track determinate">
+              <span style={{ width: `${Math.round(state.progress * 100)}%` }} />
+            </div>
+          ) : (
+            <div className="progress-track" />
+          )}
+          <div className={`avail-progress${state.partial ? ' compact' : ''}`}>
             <Spinner />
             <span>
               <span className="stage">{state.stage}</span>
               {state.detail && <span className="detail">{state.detail}</span>}
             </span>
-            <button className="btn sm ghost" onClick={onCancel}>
-              Cancel
+            <button
+              className="btn sm ghost"
+              onClick={onCancel}
+              title={state.partial ? 'Stop scanning older pages and keep builds found so far' : 'Cancel check'}
+            >
+              {state.partial ? 'Stop' : 'Cancel'}
             </button>
           </div>
         </>
@@ -492,7 +635,7 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
         </StatePanel>
       )}
 
-      {result?.status === 'not-found' && (
+      {done && result?.status === 'not-found' && (
         <StatePanel
           compact
           icon={<SearchX size={28} />}

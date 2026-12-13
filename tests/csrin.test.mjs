@@ -93,3 +93,60 @@ test('archive passwords come from anywhere in the post, own lines first', () => 
   assert.deepEqual(byId['111111'], ['GHRS', 'other'])
   assert.deepEqual(byId['222222'], ['other', 'GHRS'])
 })
+
+test('repacks mentioning included fixes stay full releases with passwords and extra hosts', () => {
+  const html = fixture('topic').replace('RAM: 2 GB', `Example Game (v1.6.0, incl Multiplayer Fix) [3.53 GB -&gt; 2.28 GB] /// Example Repack<br>
+    incl Multiplayer Fix (for Online Play)<br>
+    GAME VERSION: v1.6.0 - Build 25723723<br>
+    DOWNLOAD SIZE: 2.28 GB<br>
+    Utilising Multiplayer Fix from Online-Fix<br>
+    Password for the .rar archive is <b>EXAMPLEPW</b><br>
+    <a href="https://pixeldrain.com/u/AbCd1234">Pixeldrain</a><br>
+    <a href="https://mixdrop.top/f/abc12345">Mixdrop</a><br>
+    <a href="https://filecrypt.to/Container/823A26EDE0.html">Filecrypt</a><br>
+    <a href="https://vik1ngf1le.online/f/AbCdEf1234">Viking</a><br>
+    <a href="https://filesyard.com/f/qtnO5OBSZ6">Direct</a>`)
+  const [build] = parseTopic(html).builds
+  assert.equal(build.version, '1.6.0')
+  assert.equal(build.buildId, '25723723')
+  assert.equal(build.patchReason, undefined)
+  assert.equal(build.flavor, 'Repack')
+  assert.deepEqual(build.passwords, ['EXAMPLEPW'])
+  assert.deepEqual(build.links.map(link => [link.host, link.size]), [
+    ['pixeldrain.com', '2.28 GB'],
+    ['mixdrop.top', '2.28 GB'],
+    ['filecrypt.to', '2.28 GB'],
+    ['vik1ngf1le.online', '2.28 GB'],
+    ['filesyard.com', '2.28 GB']
+  ])
+})
+
+test('unsafe link overlays warn browser-only hosts, preserve supported containers, and decode base64 URLs', () => {
+  const b64 = Buffer.from('https://pixeldrain.com/u/Decoded12').toString('base64')
+  const html = fixture('topic').replace('RAM: 2 GB', `Build 999999<br>
+    <span class="link_unsafe_overlay"><a class="postlink link_unsafe_reveal" onclick="return false;">rootz.so link</a><span class="link_unsafe"><a href="https://www.rootz.so/d/1naXJI">Rootz</a></span></span><br>
+    <span class="link_unsafe_overlay2"><a class="postlink link_unsafe_reveal" onclick="return false;">filecrypt.cc link</a><span class="link_unsafe"><a href="https://filecrypt.cc/Container/3F87ADB99C.html">All Links</a></span></span><br>
+    <span class="link_unsafe_overlay2"><a class="postlink link_unsafe_reveal" onclick="return false;">pearcrypt.lol link</a><span class="link_unsafe"><a href="https://pearcrypt.lol/container/abc">Pearcrypt</a></span></span><br>
+    <div class="codebox"><div class="codeholder"><ol><li>${b64}</li></ol></div></div>`)
+  const [build] = parseTopic(html).builds
+  assert.deepEqual(build.links.map(link => [link.host, link.hostWarning]), [
+    ['rootz.so', true],
+    ['filecrypt.cc', false],
+    ['pearcrypt.lol', true],
+    ['pixeldrain.com', false]
+  ])
+})
+
+test('privatebin links and arbitrary forum-flagged filehosts are captured', () => {
+  const html = fixture('topic').replace('RAM: 2 GB', `
+    <span class="link_unsafe_overlay2"><a class="postlink link_unsafe_reveal" onclick="return false;">privatebin link</a><span class="link_unsafe"><a href="https://privatebin.rinuploads.org/?b5f9be56b84403a6#3pmxKSpapwe8uTBjqS2zeFrDHMGkoJCDCieXB6KJMz3y">Knights College 2 [Win64] (Clean Steam Files)</a></span></span><br>
+    <span class="link_unsafe_overlay2"><a class="postlink link_unsafe_reveal" onclick="return false;">unknownhost.xyz link</a><span class="link_unsafe"><a href="https://unknownhost.xyz/d/abc123">Mirror</a></span></span><br>
+    <b>Version:</b> <i>[Build 20966590]</i>`)
+  const [build] = parseTopic(html).builds
+  assert.equal(build.buildId, '20966590')
+  assert.equal(build.flavor, 'Clean Steam files')
+  assert.deepEqual(build.links.map(link => [link.host, link.kind, link.hostWarning]), [
+    ['privatebin.rinuploads.org', 'filehost', false],
+    ['unknownhost.xyz', 'filehost', true]
+  ])
+})
