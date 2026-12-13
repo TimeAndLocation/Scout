@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Check, ChevronDown, Percent, X } from 'lucide-react'
-import type { BrowseQuery, PriceFilter, SortOption, SteamTag } from '@shared/types'
+import { Check, ChevronDown, X } from 'lucide-react'
+import type { BrowseQuery, SortOption, SteamTag } from '@shared/types'
 import { api } from '@renderer/lib/api'
-import { PRICE_LABELS, SORT_LABELS, hasFilters } from '@renderer/lib/browseParams'
+import { SORT_LABELS, hasFilters } from '@renderer/lib/browseParams'
 
 /** Tags shown as one-click chips. Everything else lives in the tag picker. */
 const QUICK_TAGS = [19, 21, 122, 9, 599, 492, 1662, 1695, 3859, 1667, 701, 3810]
@@ -47,7 +47,8 @@ function TagPicker({ selected, onToggle }: { selected: number[]; onToggle(id: nu
   return (
     <div className="popover-anchor" ref={ref}>
       <button className="chip" aria-expanded={open} aria-pressed={extra > 0} onClick={() => setOpen((o) => !o)}>
-        {extra > 0 ? `More tags · ${extra}` : 'More tags'}
+        More tags
+        {extra > 0 && <span className="chip-count num">{extra}</span>}
         <ChevronDown size={14} />
       </button>
       {open && (
@@ -104,29 +105,10 @@ export function FilterBar({ query, onChange }: FilterBarProps): ReactNode {
       )}
       <TagPicker selected={query.tagIds} onToggle={toggleTag} />
 
-      <span className="filter-divider" />
-
-      <button className="chip" aria-pressed={query.onSale} onClick={() => onChange({ onSale: !query.onSale })}>
-        <Percent size={13} />
-        On sale
-      </button>
-      <select
-        className="select"
-        aria-label="Price"
-        value={query.price}
-        onChange={(e) => onChange({ price: e.target.value as PriceFilter })}
-      >
-        {(Object.keys(PRICE_LABELS) as PriceFilter[]).map((p) => (
-          <option key={p} value={p}>
-            {PRICE_LABELS[p]}
-          </option>
-        ))}
-      </select>
-
       {hasFilters(query) && (
-        <button className="btn ghost sm" onClick={() => onChange({ tagIds: [], price: 'any', onSale: false })}>
+        <button className="btn ghost sm" onClick={() => onChange({ tagIds: [] })}>
           <X size={13} />
-          Clear filters
+          Clear tags
         </button>
       )}
 

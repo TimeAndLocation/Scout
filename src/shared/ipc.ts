@@ -6,6 +6,8 @@ import type {
   BrowseQuery,
   ForumTopic,
   GameDetails,
+  ReviewSort,
+  ReviewsPage,
   Settings,
   SteamBuildInfo,
   SteamTag
@@ -17,6 +19,7 @@ export const IPC = {
   steamDetails: 'steam:details',
   steamTags: 'steam:tags',
   steamBuildInfo: 'steam:build-info',
+  steamReviews: 'steam:reviews',
 
   availabilityCheckGame: 'availability:check-game',
   availabilityCheckTopic: 'availability:check-topic',
@@ -61,6 +64,7 @@ export interface AppApi {
     details(appId: number): Promise<GameDetails>
     tags(): Promise<SteamTag[]>
     buildInfo(appId: number): Promise<SteamBuildInfo>
+    reviews(appId: number, sort: ReviewSort, cursor?: string | null): Promise<ReviewsPage>
   }
   availability: {
     checkGame(requestId: string, game: { appId: number; name: string }): Promise<AvailabilityResult>

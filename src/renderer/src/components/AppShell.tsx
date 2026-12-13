@@ -1,6 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router'
-import { ArrowLeft, ArrowRight, LayoutGrid, MessagesSquare, Moon, Radar, Settings, Sun } from 'lucide-react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  LayoutGrid,
+  MessagesSquare,
+  Moon,
+  Radar,
+  Settings,
+  Sun,
+  UserRound,
+  UserRoundCheck,
+  UserRoundX
+} from 'lucide-react'
 import { api } from '@renderer/lib/api'
 import { useSettings } from '@renderer/lib/settings'
 import { useAuthStatus } from '@renderer/lib/useAvailability'
@@ -52,20 +64,23 @@ function AccountChip(): ReactNode {
   const navigate = useNavigate()
   const { data } = useAuthStatus()
   const state = data?.state ?? 'unknown'
-  const [dot, title, sub] =
+  const sub =
     state === 'signed-in'
-      ? ['ok', 'cs.rin.ru', data?.username ? `Signed in as ${data.username}` : 'Signed in']
+      ? data?.username
+        ? `Signed in as ${data.username}`
+        : 'Signed in'
       : state === 'signed-out'
-        ? ['warn', 'cs.rin.ru', 'Not signed in']
+        ? 'Not signed in'
         : state === 'error'
-          ? ['bad', 'cs.rin.ru', 'Unreachable']
-          : ['', 'cs.rin.ru', 'Checking sign-in…']
+          ? 'Unreachable'
+          : 'Checking sign-in…'
+  const Icon = state === 'signed-in' ? UserRoundCheck : state === 'error' ? UserRoundX : UserRound
 
   return (
-    <button className="account-chip" onClick={() => navigate('/settings')} title={`${title}: ${sub}`}>
-      <span className={`status-dot ${dot}`} />
+    <button className={`account-chip ${state}`} onClick={() => navigate('/settings')} title={`cs.rin.ru: ${sub}`}>
+      <Icon size={16} />
       <span className="label">
-        {title}
+        cs.rin.ru
         <small>{sub}</small>
       </span>
     </button>

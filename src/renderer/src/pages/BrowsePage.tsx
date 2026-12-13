@@ -128,15 +128,15 @@ export function BrowsePage(): ReactNode {
         title="No games match"
         actions={
           hasFilters(query) ? (
-            <button className="btn" onClick={() => update({ tagIds: [], price: 'any', onSale: false })}>
-              Clear filters
+            <button className="btn" onClick={() => update({ tagIds: [] })}>
+              Clear tags
             </button>
           ) : undefined
         }
       >
         {query.term
-          ? `Nothing on Steam matches "${query.term}"${hasFilters(query) ? ' with these filters' : ''}.`
-          : 'Try fewer tags or a wider price range.'}
+          ? `Nothing on Steam matches "${query.term}"${hasFilters(query) ? ' with these tags' : ''}.`
+          : 'Try fewer tags.'}
       </StatePanel>
     )
   } else {

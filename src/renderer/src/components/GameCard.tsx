@@ -1,5 +1,6 @@
 import { memo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
+import { ThumbsUp } from 'lucide-react'
 import type { GameSummary } from '@shared/types'
 import { releaseYear } from '@renderer/lib/format'
 
@@ -7,7 +8,7 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
   const [loaded, setLoaded] = useState(false)
   const [src, setSrc] = useState(game.headerImage)
   const year = releaseYear(game.releaseDate)
-  const price = game.price
+  const review = game.review?.tone !== 'none' ? game.review : undefined
 
   return (
     <Link to={`/game/${game.appId}`} state={{ summary: game }} className="game-tile">
@@ -25,29 +26,17 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
             if (src !== legacy) setSrc(legacy)
           }}
         />
-        {price?.discountPercent ? <span className="pill success discount num">-{price.discountPercent}%</span> : null}
       </div>
       <div>
         <div className="title" title={game.name}>
           {game.name}
         </div>
         <div className="tile-meta">
-          <span className="left">
-            {game.review && game.review.tone !== 'none' && (
-              <>
-                <span className={`review-dot ${game.review.tone}`} />
-                <span title={game.review.label}>
-                  {game.review.percent !== undefined ? `${game.review.percent}%` : game.review.label}
-                </span>
-                {year && <span aria-hidden>·</span>}
-              </>
-            )}
-            {year && <span>{year}</span>}
-          </span>
-          {price && (
-            <span className="price num">
-              {price.original && <s>{price.original}</s>}
-              {price.final}
+          <span>{year}</span>
+          {review?.percent !== undefined && (
+            <span className={`tile-score ${review.tone}`} title={`${review.label}, ${review.percent}% positive`}>
+              <ThumbsUp size={12} />
+              <span className="num">{review.percent}%</span>
             </span>
           )}
         </div>

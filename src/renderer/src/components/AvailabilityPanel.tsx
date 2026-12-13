@@ -10,7 +10,6 @@ import {
   Link2,
   LogIn,
   Magnet,
-  MessageSquareText,
   RotateCw,
   SearchX
 } from 'lucide-react'
@@ -30,11 +29,18 @@ const MATCH: Record<BuildMatchStatus, { label: string; tone: string }> = {
 }
 
 const KIND_ICON: Record<LinkKind, ReactNode> = {
-  filehost: <Link2 size={16} />,
-  torrent: <FileDown size={16} />,
-  magnet: <Magnet size={16} />,
-  direct: <Download size={16} />,
-  other: <ExternalLink size={16} />
+  filehost: <Link2 size={15} />,
+  torrent: <FileDown size={15} />,
+  magnet: <Magnet size={15} />,
+  direct: <Download size={15} />,
+  other: <ExternalLink size={15} />
+}
+
+function openExternal(url: string): (e: React.MouseEvent) => void {
+  return (e) => {
+    e.preventDefault()
+    void api.openExternal(url)
+  }
 }
 
 function CopyButton({ text }: { text: string }): ReactNode {
@@ -56,20 +62,20 @@ function CopyButton({ text }: { text: string }): ReactNode {
 }
 
 function LinkRow({ link }: { link: DownloadLink }): ReactNode {
-  const host = link.host ?? (link.kind === 'magnet' ? 'Magnet link' : hostOf(link.url))
-  const sub = [host, link.size, link.note].filter(Boolean).join(' · ')
+  const host = link.host ?? (link.kind === 'magnet' ? '' : hostOf(link.url))
   return (
     <li className="link-row">
       <span className="kind">{KIND_ICON[link.kind]}</span>
-      <span className="name">
-        <strong>{link.label}</strong>
-        <small title={link.url}>{sub}</small>
+      <span className="name" title={link.url}>
+        {link.label}
+        {link.note && <small>{link.note}</small>}
       </span>
+      <span className="host">{host}</span>
+      <span className="size num">{link.size}</span>
       <span className="actions">
         <CopyButton text={link.url} />
-        <button className="btn sm" onClick={() => void api.openExternal(link.url)}>
-          Open
-          <ExternalLink size={12} />
+        <button className="icon-btn" title="Open link" aria-label="Open link" onClick={openExternal(link.url)}>
+          <ExternalLink size={15} />
         </button>
       </span>
     </li>
@@ -78,34 +84,50 @@ function LinkRow({ link }: { link: DownloadLink }): ReactNode {
 
 function BuildRow({ build, compared }: { build: BuildCandidate; compared: boolean }): ReactNode {
   const match = MATCH[build.match?.status ?? 'unknown']
-  const matchLabel = build.match?.status === 'branch' && build.match.branch ? `Branch: ${build.match.branch}` : match.label
+  const matchLabel = build.match?.status === 'branch' && build.match.branch ? `Branch ${build.match.branch}` : match.label
+  const detail = compared && build.match && build.match.status !== 'unknown' ? build.match.detail : undefined
+  const ids = [
+    build.buildId && !build.label.includes(build.buildId) ? `Build ${build.buildId}` : undefined,
+    build.version && !build.label.includes(build.version) ? `Version ${build.version}` : undefined
+  ].filter(Boolean)
+
   return (
     <li className="build">
-      <div className="build-top">
+      <div className="build-head">
         <span className="build-label">{build.label}</span>
-        {compared && <span className={`pill ${match.tone}`}>{matchLabel}</span>}
-        {build.flavor && <span className="tag">{build.flavor}</span>}
+        {compared && <span className={`badge ${match.tone}`}>{matchLabel}</span>}
+        {build.flavor && <span className="badge">{build.flavor}</span>}
+        <span className="build-aside">
+          {build.postedAt && <time title={formatDate(build.postedAt)}>{formatRelative(build.postedAt)}</time>}
+          {build.sourcePostUrl && (
+            <button
+              className="icon-btn"
+              title="Open the forum post"
+              aria-label="Open the forum post"
+              onClick={openExternal(build.sourcePostUrl)}
+            >
+              <ExternalLink size={14} />
+            </button>
+          )}
+        </span>
       </div>
-      <div className="build-meta">
-        {build.buildId && !build.label.includes(build.buildId) && <span className="num">Build {build.buildId}</span>}
-        {build.version && !build.label.includes(build.version) && <span>Version {build.version}</span>}
-        {build.postedAt && <span title={formatDate(build.postedAt)}>Posted {formatRelative(build.postedAt)}</span>}
-        {build.sourcePostUrl && (
-          <a href={build.sourcePostUrl} onClick={(e) => (e.preventDefault(), void api.openExternal(build.sourcePostUrl!))}>
-            Source post
-          </a>
-        )}
-      </div>
-      {build.match && build.match.status !== 'unknown' && <p className="build-match">{build.match.detail}</p>}
-      {build.notes && <p className="build-notes">{build.notes}</p>}
+
+      {(detail || build.notes || ids.length > 0) && (
+        <p className="build-desc">
+          {ids.length > 0 && <span className="num">{ids.join(', ')}. </span>}
+          {detail && <>{detail}. </>}
+          {build.notes}
+        </p>
+      )}
+
       {build.links.length > 0 ? (
-        <ul className="link-list">
+        <ul className="link-table">
           {build.links.map((l) => (
             <LinkRow key={l.url} link={l} />
           ))}
         </ul>
       ) : (
-        <p className="build-notes">No download links in this post.</p>
+        <p className="build-desc">No download links in this post.</p>
       )}
     </li>
   )
@@ -134,13 +156,19 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
       <header className="avail-head">
         <h3>Availability on cs.rin.ru</h3>
         {result?.mock && (
-          <Link to="/settings" className="pill warning" title="Sample data is on in Settings">
+          <Link to="/settings" className="badge warning" title="Sample data is on in Settings">
             Sample data
           </Link>
         )}
         {result && (
           <span className="meta">
             <span>Checked {formatRelative(result.checkedAt)}</span>
+            {result.topic && (
+              <button className="btn ghost sm" onClick={openExternal(result.topic.url)} title={result.topic.title}>
+                Open topic
+                <ExternalLink size={12} />
+              </button>
+            )}
             <button className="icon-btn" onClick={onRun} aria-label="Check again" title="Check again">
               <RotateCw size={14} />
             </button>
@@ -185,13 +213,11 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
           icon={<SearchX size={28} />}
           title="No builds found"
           actions={
-            <>
-              {searchHint && (
-                <button className="btn" onClick={() => navigate(`/forums?q=${encodeURIComponent(searchHint)}`)}>
-                  Search the forum manually
-                </button>
-              )}
-            </>
+            searchHint ? (
+              <button className="btn" onClick={() => navigate(`/forums?q=${encodeURIComponent(searchHint)}`)}>
+                Search the forum manually
+              </button>
+            ) : undefined
           }
         >
           {result.message ?? 'cs.rin.ru has no topic for this game yet.'}
@@ -244,49 +270,22 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
       )}
 
       {result?.status === 'found' && (
-        <>
-          <div className="avail-summary">
-            {result.topic && (
-              <span>
-                Topic{' '}
-                <a
-                  href={result.topic.url}
-                  onClick={(e) => (e.preventDefault(), void api.openExternal(result.topic!.url))}
-                >
-                  {result.topic.title}
-                  <ExternalLink size={12} />
-                </a>
-              </span>
-            )}
-            {result.buildInfo?.publicBuildId && (
-              <span>
-                Steam build <strong className="num">{result.buildInfo.publicBuildId}</strong>
-                {result.buildInfo.publicUpdatedAt && <>, updated {formatDate(result.buildInfo.publicUpdatedAt)}</>}
-              </span>
-            )}
-            {!result.buildInfo && <span>Not linked to a Steam game, so versions can't be compared</span>}
-            <span>
-              {result.builds.length} build{result.builds.length === 1 ? '' : 's'}
-            </span>
-          </div>
-          <ul className="build-list">
-            {result.builds.map((b) => (
-              <BuildRow key={b.id} build={b} compared={!!result.buildInfo} />
-            ))}
-          </ul>
-        </>
+        <ul className="build-list">
+          {result.builds.map((b) => (
+            <BuildRow key={b.id} build={b} compared={!!result.buildInfo} />
+          ))}
+        </ul>
       )}
 
       {result && result.otherTopics.length > 0 && onCheckTopic && (
         <div className="avail-other">
-          <span className="page-sub">Wrong topic? Check one of these instead:</span>
+          <h4>Wrong topic? Try another</h4>
           <ul>
             {result.otherTopics.map((t) => (
               <li key={t.id}>
                 <button onClick={() => onCheckTopic(t)}>
-                  <MessageSquareText size={14} />
-                  {t.title}
-                  {t.forumName && <span className="page-sub">· {t.forumName}</span>}
+                  <span>{t.title}</span>
+                  {t.forumName && <span className="forum">{t.forumName}</span>}
                 </button>
               </li>
             ))}

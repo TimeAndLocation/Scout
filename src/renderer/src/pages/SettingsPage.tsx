@@ -9,15 +9,15 @@ import { clearAvailabilityCache, useAuthActions, useAuthStatus } from '@renderer
 import { Segmented, Spinner, Switch } from '@renderer/components/ui'
 
 const REGIONS: Array<[string, string]> = [
-  ['us', 'United States (USD)'],
-  ['gb', 'United Kingdom (GBP)'],
-  ['de', 'Europe (EUR)'],
-  ['ca', 'Canada (CAD)'],
-  ['au', 'Australia (AUD)'],
-  ['br', 'Brazil (BRL)'],
-  ['pl', 'Poland (PLN)'],
-  ['jp', 'Japan (JPY)'],
-  ['in', 'India (INR)']
+  ['us', 'United States'],
+  ['gb', 'United Kingdom'],
+  ['de', 'Europe'],
+  ['ca', 'Canada'],
+  ['au', 'Australia'],
+  ['br', 'Brazil'],
+  ['pl', 'Poland'],
+  ['jp', 'Japan'],
+  ['in', 'India']
 ]
 
 function AccountSetting(): ReactNode {
@@ -135,7 +135,7 @@ export function SettingsPage(): ReactNode {
         <div className="setting">
           <div className="label">
             <strong>Store region</strong>
-            <p>Sets the currency and which games show up, the same as the Steam store's country.</p>
+            <p>Which country's Steam store to browse. Some games are only listed in certain regions.</p>
           </div>
           <div className="control">
             <select

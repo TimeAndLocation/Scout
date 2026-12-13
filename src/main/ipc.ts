@@ -1,11 +1,12 @@
 import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { AppError, IPC, type IpcResult } from '@shared/ipc'
-import type { BrowseQuery, Settings } from '@shared/types'
+import type { BrowseQuery, ReviewSort, Settings } from '@shared/types'
 import * as availability from './availability/service'
 import { getAuthStatus, logout, openLoginWindow } from './availability/csrin/client'
 import { clearAllCaches } from './services/cache'
 import { getSettings, updateSettings } from './services/settings'
 import { getBuildInfo } from './services/steam/buildInfo'
+import { getReviews } from './services/steam/reviews'
 import * as steam from './services/steam/store'
 
 type Handler = (event: IpcMainInvokeEvent, ...args: never[]) => unknown
@@ -32,6 +33,9 @@ export function registerIpc(): void {
   handle(IPC.steamDetails, (_e, appId: number) => steam.details(appId))
   handle(IPC.steamTags, () => steam.tags())
   handle(IPC.steamBuildInfo, (_e, appId: number) => getBuildInfo(appId))
+  handle(IPC.steamReviews, (_e, appId: number, sort: ReviewSort, cursor?: string | null) =>
+    getReviews(appId, sort, cursor)
+  )
 
   handle(IPC.availabilityCheckGame, (e, requestId: string, game: { appId: number; name: string }) =>
     availability.checkGame(requestId, game, e.sender)

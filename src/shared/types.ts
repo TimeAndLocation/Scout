@@ -9,7 +9,7 @@ export type ThemePreference = 'dark' | 'light' | 'system'
 
 export interface Settings {
   theme: ThemePreference
-  /** Steam store country code, controls prices and regional availability. */
+  /** Steam store country code, controls which games are listed. */
   region: string
   /**
    * When true the availability checker returns generated sample data instead of
@@ -34,15 +34,6 @@ export interface Platforms {
   linux: boolean
 }
 
-export interface PriceInfo {
-  /** Formatted final price, e.g. "$19.99" or "Free". */
-  final: string
-  /** Formatted price before discount, only present when discounted. */
-  original?: string
-  discountPercent?: number
-  isFree?: boolean
-}
-
 export type ReviewTone = 'positive' | 'mixed' | 'negative' | 'none'
 
 export interface ReviewSummary {
@@ -59,7 +50,6 @@ export interface GameSummary {
   /** 460x215 header capsule, always available. */
   headerImage: string
   releaseDate?: string
-  price?: PriceInfo
   review?: ReviewSummary
   platforms: Platforms
   tagIds: number[]
@@ -71,17 +61,11 @@ export type SortOption =
   | 'reviews'
   | 'release-new'
   | 'name'
-  | 'price-asc'
-  | 'price-desc'
-
-export type PriceFilter = 'any' | 'free' | 'under-5' | 'under-10' | 'under-20' | 'under-40'
 
 export interface BrowseQuery {
   term: string
   sort: SortOption
   tagIds: number[]
-  price: PriceFilter
-  onSale: boolean
 }
 
 export interface BrowsePage {
@@ -117,8 +101,6 @@ export interface GameDetails {
   releaseDate: { comingSoon: boolean; date: string }
   genres: string[]
   categories: string[]
-  price?: PriceInfo
-  isFree: boolean
   metacritic?: { score: number; url?: string }
   recommendations?: number
   platforms: Platforms
@@ -128,6 +110,31 @@ export interface GameDetails {
   supportedLanguagesHtml?: string
   review?: ReviewSummary
   storeUrl: string
+}
+
+export type ReviewSort = 'helpful' | 'recent'
+
+export interface SteamReview {
+  id: string
+  recommended: boolean
+  author: string
+  authorUrl?: string
+  avatar?: string
+  /** e.g. 138.5 */
+  hoursOnRecord?: number
+  /** Date as Steam prints it, e.g. "August 20, 2023". */
+  postedAt?: string
+  /** Review body HTML from Steam. Sanitize before rendering. */
+  html: string
+  helpful?: number
+  funny?: number
+  url?: string
+}
+
+export interface ReviewsPage {
+  reviews: SteamReview[]
+  /** Opaque cursor for the next page, or null at the end. */
+  next: string | null
 }
 
 export interface SteamBranch {
@@ -198,7 +205,7 @@ export interface BuildMatch {
 
 export interface BuildCandidate {
   id: string
-  /** Display label, e.g. "v1.4.2 · Build 18234411" or the post's heading. */
+  /** Display label, e.g. "v1.4.2 (Build 18234411)" or the post's heading. */
   label: string
   version?: string
   /** Steam build id if the post mentions one. */

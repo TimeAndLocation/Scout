@@ -1,13 +1,14 @@
-import { useState, type ReactNode } from 'react'
-import { useLocation, useParams } from 'react-router'
+import { useCallback, useState, type ReactNode } from 'react'
+import { useLocation, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, ExternalLink, PackageSearch } from 'lucide-react'
+import { AlertTriangle, ChevronRight, ExternalLink, PackageSearch } from 'lucide-react'
 import type { ForumTopic, GameDetails, GameSummary } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { decodeEntities, formatNumber } from '@renderer/lib/format'
 import { useSettings } from '@renderer/lib/settings'
 import { useAvailabilityCheck } from '@renderer/lib/useAvailability'
 import { AvailabilityPanel } from '@renderer/components/AvailabilityPanel'
+import { ReviewsDrawer } from '@renderer/components/ReviewsDrawer'
 import { ScreenshotGallery } from '@renderer/components/ScreenshotGallery'
 import { SteamHtml } from '@renderer/components/SteamHtml'
 import { StatePanel } from '@renderer/components/ui'
@@ -47,6 +48,11 @@ export function GamePage(): ReactNode {
   })
 
   const check = useAvailabilityCheck(`game:${appId}`)
+  // The drawer lives in the URL so Back closes it.
+  const [params, setParams] = useSearchParams()
+  const reviewsOpen = params.get('reviews') === '1'
+  const openReviews = (): void => setParams({ reviews: '1' }, { state: { summary } })
+  const closeReviews = useCallback(() => window.history.back(), [])
   const d = details.data
   const name = d?.name ?? summary?.name ?? ''
 
@@ -74,7 +80,6 @@ export function GamePage(): ReactNode {
   }
 
   const review = d?.review ?? summary?.review
-  const price = d?.price ?? summary?.price
   const running = check.state.status === 'running'
 
   return (
@@ -93,11 +98,10 @@ export function GamePage(): ReactNode {
             <p className="game-byline">
               {d ? (
                 <>
-                  {d.developers.length > 0 && <span>{d.developers.join(', ')}</span>}
-                  {d.publishers.length > 0 && d.publishers.join() !== d.developers.join() && (
-                    <span>{d.publishers.join(', ')}</span>
+                  {d.developers.length > 0 && <span>By {d.developers.join(', ')}</span>}
+                  {d.releaseDate.date && (
+                    <span>{d.releaseDate.comingSoon ? `Coming ${d.releaseDate.date}` : `Released ${d.releaseDate.date}`}</span>
                   )}
-                  {d.releaseDate.date && <span>{d.releaseDate.comingSoon ? `Coming ${d.releaseDate.date}` : d.releaseDate.date}</span>}
                 </>
               ) : (
                 <span>{summary?.releaseDate ?? ' '}</span>
@@ -118,27 +122,19 @@ export function GamePage(): ReactNode {
 
           <div className="facts">
             {review && review.tone !== 'none' && (
-              <div className="fact">
-                <span className="k">Reviews{review.count ? ` · ${formatNumber(review.count)}` : ''}</span>
-                <span className={`v ${review.tone}`}>
+              <button className="fact fact-link" onClick={openReviews} title="Read reviews">
+                <span className="k num">{review.count ? `${formatNumber(review.count)} reviews` : 'Reviews'}</span>
+                <span className="v">
+                  {review.percent !== undefined && <span className={`num ${review.tone}`}>{review.percent}%</span>}
                   {review.label}
-                  {review.percent !== undefined && ` · ${review.percent}%`}
+                  <ChevronRight size={14} />
                 </span>
-              </div>
+              </button>
             )}
             {d?.metacritic && (
               <div className="fact">
                 <span className="k">Metacritic</span>
                 <span className="v num">{d.metacritic.score}</span>
-              </div>
-            )}
-            {price && (
-              <div className="fact">
-                <span className="k">Steam price</span>
-                <span className="v num">
-                  {price.final}
-                  {price.discountPercent ? ` (-${price.discountPercent}%)` : ''}
-                </span>
               </div>
             )}
           </div>
@@ -218,7 +214,7 @@ export function GamePage(): ReactNode {
                   <h2 className="section-title">Genres</h2>
                   <div className="tag-list">
                     {d.genres.map((g) => (
-                      <span key={g} className="tag">
+                      <span key={g} className="badge">
                         {g}
                       </span>
                     ))}
@@ -258,6 +254,9 @@ export function GamePage(): ReactNode {
           </div>
         )}
       </div>
+      {reviewsOpen && name && (
+        <ReviewsDrawer appId={appId} name={name} summary={review} onClose={closeReviews} />
+      )}
     </div>
   )
 }

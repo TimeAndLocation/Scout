@@ -5,7 +5,6 @@ import type {
   BrowseQuery,
   GameDetails,
   GameSummary,
-  PriceInfo,
   ReviewSummary,
   ReviewTone,
   SteamTag
@@ -40,18 +39,7 @@ const SORT_PARAMS: Record<BrowseQuery['sort'], Record<string, string>> = {
   'top-sellers': { filter: 'topsellers' },
   reviews: { sort_by: 'Reviews_DESC' },
   'release-new': { sort_by: 'Released_DESC' },
-  name: { sort_by: 'Name_ASC' },
-  'price-asc': { sort_by: 'Price_ASC' },
-  'price-desc': { sort_by: 'Price_DESC' }
-}
-
-const PRICE_PARAMS: Record<BrowseQuery['price'], string | undefined> = {
-  any: undefined,
-  free: 'free',
-  'under-5': '5',
-  'under-10': '10',
-  'under-20': '20',
-  'under-40': '40'
+  name: { sort_by: 'Name_ASC' }
 }
 
 interface SearchResultsResponse {
@@ -77,9 +65,6 @@ export async function browse(query: BrowseQuery, start: number): Promise<BrowseP
   const sort = !term && query.sort === 'relevance' ? 'top-sellers' : query.sort
   for (const [k, v] of Object.entries(SORT_PARAMS[sort])) params.set(k, v)
   if (query.tagIds.length) params.set('tags', query.tagIds.join(','))
-  const maxPrice = PRICE_PARAMS[query.price]
-  if (maxPrice) params.set('maxprice', maxPrice)
-  if (query.onSale) params.set('specials', '1')
 
   const url = `${STORE}/search/results/?${params}`
   return browseCache.wrap(url, async () => {
@@ -123,7 +108,6 @@ function parseSearchResults(html: string): GameSummary[] {
       name: row.find('.title').first().text().trim(),
       headerImage: fallbackHeader(appId),
       releaseDate: row.find('.search_released').text().trim() || undefined,
-      price: parseSearchPrice(row),
       review: parseSearchReview(row.find('.search_review_summary')),
       platforms: {
         windows: platforms.filter('.win').length > 0,
@@ -134,20 +118,6 @@ function parseSearchResults(html: string): GameSummary[] {
     })
   })
   return items
-}
-
-function parseSearchPrice(row: ReturnType<cheerio.CheerioAPI>): PriceInfo | undefined {
-  const block = row.find('.search_price_discount_combined')
-  const final = block.find('.discount_final_price').first().text().trim()
-  if (!final) return undefined
-  const original = block.find('.discount_original_price').first().text().trim() || undefined
-  const pct = block.find('.discount_pct').first().text().replace(/[^\d]/g, '')
-  return {
-    final,
-    original,
-    discountPercent: pct ? Number(pct) : undefined,
-    isFree: /free/i.test(final)
-  }
 }
 
 function reviewTone(label: string): ReviewTone {
@@ -282,11 +252,6 @@ interface AppDetailsData {
   pc_requirements?: { minimum?: string; recommended?: string } | []
   developers?: string[]
   publishers?: string[]
-  price_overview?: {
-    final_formatted: string
-    initial_formatted: string
-    discount_percent: number
-  }
   platforms: { windows: boolean; mac: boolean; linux: boolean }
   metacritic?: { score: number; url?: string }
   categories?: Array<{ id: number; description: string }>
@@ -312,15 +277,6 @@ export async function details(appId: number): Promise<GameDetails> {
     const d = entry.data
     const a = assets.get(appId)
     const reqs = Array.isArray(d.pc_requirements) ? {} : (d.pc_requirements ?? {})
-    const price: PriceInfo | undefined = d.is_free
-      ? { final: 'Free', isFree: true }
-      : d.price_overview
-        ? {
-            final: d.price_overview.final_formatted,
-            original: d.price_overview.discount_percent ? d.price_overview.initial_formatted : undefined,
-            discountPercent: d.price_overview.discount_percent || undefined
-          }
-        : undefined
 
     return {
       appId,
@@ -338,8 +294,6 @@ export async function details(appId: number): Promise<GameDetails> {
       },
       genres: (d.genres ?? []).map((g) => g.description),
       categories: (d.categories ?? []).map((c) => c.description),
-      price,
-      isFree: d.is_free,
       metacritic: d.metacritic,
       recommendations: d.recommendations?.total,
       platforms: d.platforms,

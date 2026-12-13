@@ -2,7 +2,7 @@
 
 A desktop app for browsing Steam games and checking whether cs.rin.ru has a build of them.
 
-- **Store.** A grid of Steam games with search, tag, price and sale filters. Click a game for a store-style page with the banner, description, screenshots and requirements.
+- **Store.** A grid of Steam games with search, tag filters and sorting. Click a game for a store-style page with the banner, description, screenshots and requirements. Click the review score on that page to read Steam reviews in a side panel.
 - **Check availability.** The button on a game page looks the game up on cs.rin.ru, lists the builds it finds with their download links, and compares each build against Steam's current build ID and patch notes.
 - **Forum search.** The manual mode. Search cs.rin.ru topics yourself, pick one, and check only that topic.
 - **Settings.** Dark, light or system theme, cs.rin.ru sign-in, Steam store region, and a switch for sample data.
@@ -44,6 +44,7 @@ All network requests run in the main process. The UI only talks to `window.api`,
 | Grid and search | `store.steampowered.com/search/results` (HTML fragment, parsed with cheerio) |
 | Images and review scores | `api.steampowered.com/IStoreBrowseService/GetItems` |
 | Game page | `store.steampowered.com/api/appdetails` |
+| User reviews | `steamcommunity.com/app/<appid>/homecontent` (HTML, parsed with cheerio). The store's JSON reviews endpoint now redirects to the homepage. |
 | Tags | `store.steampowered.com/tagdata/populartags/english` |
 | Current build ID and branches | `api.steamcmd.net/v1/info/<appid>` |
 | Patch note titles | `ISteamNews/GetNewsForApp` |

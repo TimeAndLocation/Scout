@@ -16,7 +16,8 @@ const api: AppApi = {
     browse: (query, start) => invoke(IPC.steamBrowse, query, start),
     details: (appId) => invoke(IPC.steamDetails, appId),
     tags: () => invoke(IPC.steamTags),
-    buildInfo: (appId) => invoke(IPC.steamBuildInfo, appId)
+    buildInfo: (appId) => invoke(IPC.steamBuildInfo, appId),
+    reviews: (appId, sort, cursor) => invoke(IPC.steamReviews, appId, sort, cursor)
   },
   availability: {
     checkGame: (requestId, game) => invoke(IPC.availabilityCheckGame, requestId, game),
