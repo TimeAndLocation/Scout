@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { archiveFiles, archivePassword, linkAction, mirrorParts, passwordsToTry, volumesToOpen } from '../src/shared/downloads.ts'
+import { archiveFiles, archivePassword, findPasswords, linkAction, mirrorParts, passwordsToTry, volumesToOpen } from '../src/shared/downloads.ts'
 import { fileName, htmlResponse, inside, safeName, validateListing, webUrl } from '../src/main/downloads/safety.ts'
 
 const link = (url, extra = {}) => ({ label: 'x', url, kind: 'other', ...extra })
@@ -41,6 +41,17 @@ test('archive passwords and which volumes 7-Zip opens', () => {
   assert.equal(archivePassword(undefined, 'Password: cs.rin.ru'), 'cs.rin.ru')
   assert.equal(archivePassword('pass = "s3cret!"'), 's3cret!')
   assert.equal(archivePassword('Part 1/2'), undefined)
+  assert.deepEqual(findPasswords('Archive Password: GHRS'), ['GHRS'])
+  assert.deepEqual(findPasswords('The password is cs.rin.ru.'), ['cs.rin.ru'])
+  assert.deepEqual(findPasswords('RAR password - online-fix.me'), ['online-fix.me'])
+  assert.deepEqual(findPasswords('Password for the archive: hunter2'), ['hunter2'])
+  assert.deepEqual(findPasswords('Password:\n\nGHRS'), ['GHRS'])
+  assert.deepEqual(findPasswords('Password: GHRS\nMirror password: cs.rin.ru'), ['GHRS', 'cs.rin.ru'])
+  assert.deepEqual(findPasswords('Archive is password protected, use the usual one'), [])
+  assert.deepEqual(findPasswords('No password\nDownload: x'), [])
+  assert.deepEqual(findPasswords('You need to pass the check first'), [])
+  assert.deepEqual(findPasswords('passwords: none'), [])
+  assert.deepEqual(passwordsToTry(['GHRS', 'other']), ['GHRS', 'other', 'cs.rin.ru'])
   assert.deepEqual(volumesToOpen(['G.part1.rar', 'G.part2.rar', 'G.part3.rar']), ['G.part1.rar'])
   assert.deepEqual(volumesToOpen(['G.7z.001', 'G.7z.002']), ['G.7z.001'])
   assert.deepEqual(volumesToOpen(['a.zip', 'b.7z', 'readme.iso']), ['a.zip', 'b.7z'])

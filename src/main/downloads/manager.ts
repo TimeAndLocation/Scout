@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, shell } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { mkdir, rm, rmdir, stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { archiveFiles, archivePassword, isCleanSteamFiles, mirrorParts, passwordsToTry, volumesToOpen } from '@shared/downloads'
+import { archiveFiles, findPasswords, isCleanSteamFiles, mirrorParts, passwordsToTry, volumesToOpen } from '@shared/downloads'
 import { IPC } from '@shared/ipc'
 import type { DownloadEntry, DownloadLink, DownloadRequest, DownloadSource, LinkKind } from '@shared/types'
 import { getSettings, updateSettings } from '../services/settings'
@@ -124,6 +124,20 @@ function uniqueFolder(root: string, base: string): string {
   throw new Error('Too many folders with the same name.')
 }
 
+/** Passwords from the request (found by the parser), then any a link note or the notes name. */
+function postPasswords(request: DownloadRequest, linkNotes: Array<string | undefined>): string[] | undefined {
+  const given = Array.isArray(request.passwords)
+    ? request.passwords.filter((value): value is string => typeof value === 'string' && value.length > 0 && value.length <= 64 && !/[\s\u0000-\u001f]/.test(value))
+    : []
+  const all = [...new Set([...given, ...findPasswords(...linkNotes, text(request.notes, 4000))])].slice(0, 5)
+  return all.length ? all : undefined
+}
+
+/** What to try for an entry: the post's passwords (or an older entry's single one), then cs.rin.ru. */
+function entryPasswords(entry: DownloadEntry): string[] {
+  return passwordsToTry(entry.postPasswords ?? entry.postPassword)
+}
+
 export async function startDownload(request: DownloadRequest): Promise<DownloadEntry> {
   if (!request || typeof request !== 'object') throw new Error('Invalid download request.')
   const links = cleanLinks(request.links)
@@ -146,7 +160,7 @@ export async function startDownload(request: DownloadRequest): Promise<DownloadE
     flavor: text(request.flavor, 80),
     sourceUrl: links[request.selected].url,
     sources: parts.map((part) => ({ url: part.url })),
-    postPassword: archivePassword(...parts.map((part) => part.note), text(request.notes, 4000)),
+    postPasswords: postPasswords(request, parts.map((part) => part.note)),
     createdAt: Date.now(),
     status: 'downloading',
     received: 0,
@@ -226,12 +240,14 @@ async function expand(entry: DownloadEntry, index: number, outcome: Extract<Sour
 /** Resolves part `index` to a file URL, or expands it into several parts. */
 async function resolvePart(entry: DownloadEntry, index: number, signal: AbortSignal): Promise<'file' | 'expanded'> {
   const source = entry.sources[index]
-  const passwords = passwordsToTry(entry.postPassword)
+  const passwords = entryPasswords(entry)
   const outcome = await resolveSource({ url: source.url, alternatives: source.alternatives, pick: source.pick }, {
     signal, passwords, report: (stage) => update(entry, { stage, speed: 0 })
   })
   // A password that opened the host link is often the archive's too.
-  if (outcome.password && !passwords.includes(outcome.password) && !entry.postPassword) entry.postPassword = outcome.password
+  if (outcome.password && !passwords.includes(outcome.password)) {
+    entry.postPasswords = [outcome.password, ...(entry.postPasswords ?? (entry.postPassword ? [entry.postPassword] : []))]
+  }
   if (outcome.kind === 'many') {
     await expand(entry, index, outcome)
     return 'expanded'
@@ -388,7 +404,7 @@ async function run(entry: DownloadEntry): Promise<void> {
         for (const [index, volume] of volumes.entries()) {
           const used = await extract(inside(entry.root, volume), extractTo, {
             signal,
-            passwords: password ? [password] : passwordsToTry(entry.postPassword),
+            passwords: password ? [password] : entryPasswords(entry),
             onProgress: (percent) => update(entry, { extractPercent: Math.round((index * 100 + percent) / volumes.length) })
           })
           password ??= used

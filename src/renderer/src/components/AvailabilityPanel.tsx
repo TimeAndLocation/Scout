@@ -129,7 +129,7 @@ function useLinkActions(build: BuildCandidate) {
       if (action === 'download') {
         await api.downloads.start({
           game: game.name, version: build.label, appId: game.appId, flavor: upload.flavor ?? build.flavor,
-          links: upload.links, selected: index, notes: upload.notes
+          links: upload.links, selected: index, notes: upload.notes, passwords: upload.passwords
         })
         return { kind: 'done', text: 'Added to Downloads' }
       }
@@ -341,6 +341,17 @@ function BuildRow({ build, compared, primary }: { build: BuildCandidate; compare
           {build.uploader && <UploadInfo upload={build} />}
           {detail && <p>{detail}.</p>}
           {build.notes && <p>{build.notes}</p>}
+          {build.passwords?.length ? (
+            <p className="build-password">
+              <span>Archive password</span>
+              {build.passwords.map((password) => (
+                <span key={password} className="build-password-value">
+                  <code>{password}</code>
+                  <CopyButton text={password} />
+                </span>
+              ))}
+            </p>
+          ) : null}
           {build.uploader && <p>Forum history does not verify file safety.</p>}
           {build.uploader?.profileUrl && (
             <button className="btn ghost sm" onClick={openExternal(build.uploader.profileUrl)}>

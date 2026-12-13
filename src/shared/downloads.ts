@@ -89,13 +89,68 @@ export function mirrorParts(links: DownloadLink[], selected: number): DownloadLi
   return parts.map(({ item }) => item)
 }
 
-/** Password mentioned in a post or link note, e.g. "password: cs.rin.ru". */
-export function archivePassword(...texts: Array<string | undefined>): string | undefined {
+/** Words that follow "password" in prose but are never the password itself. */
+const NOT_A_PASSWORD = new Set([
+  'protected', 'protection', 'required', 'needed', 'none', 'no', 'n/a', 'na', 'nil', 'nothing', 'empty', 'blank',
+  'below', 'above', 'see', 'inside', 'same', 'the', 'a', 'an', 'for', 'is', 'of', 'in', 'on', 'included', 'removed',
+  'if', 'and', 'or', 'unknown', 'not', 'free', 'less', 'yes', 'set', 'to', 'with', 'from', 'here', 'there', 'it',
+  'this', 'that', 'by', 'at', 'as', 'be', 'reset', 'change', 'changed', 'manager', 'field', 'hint', 'archive',
+  'file', 'files', 'link', 'links', 'download', 'usual', 'default', 'standard', 'always', 'still', 'please', 'when'
+])
+
+// "Archive Password", "RAR password", "Unpack pass", "PW", "pwd". The optional
+// prefix only widens what counts as a label; the value rules are below.
+const PASSWORD_LABEL = /\b(?:(?:archive|rar|zip|7z|7-zip|unpack(?:ing)?|extract(?:ion)?|unzip|file|download)\s+)?(pass(?:word|wd)?|pwd|pw)\b/gi
+
+const CLOSING_QUOTE: Record<string, string> = { '"': '"', "'": "'", '`': '`', '“': '”', '‘': '’', '«': '»' }
+
+function passwordValue(raw: string): string | undefined {
+  // A quoted value is taken exactly, so "s3cret!" keeps its "!". Quoted values
+  // with spaces are skipped: too likely to be prose.
+  const close = CLOSING_QUOTE[raw[0]]
+  const quoted = close ? raw.slice(1).split(close)[0] : undefined
+  if (quoted !== undefined && (/\s/.test(quoted) || quoted.length > 64)) return undefined
+  const value = quoted ?? raw.match(/^[[(<{]*([^\s"'`“”‘’»\]>)}]{1,64})/)?.[1]?.replace(/[.,;:]+$/, '')
+  if (!value || !/[a-z0-9]/i.test(value) || NOT_A_PASSWORD.has(value.toLowerCase())) return undefined
+  return value
+}
+
+/**
+ * Every archive password a post or link note names, in the order they appear.
+ * Handles "Archive Password: GHRS", "pass = "s3cret"", "password is cs.rin.ru",
+ * "PW: x", and a label line followed by the value on the next line (as in a
+ * code box). Skips prose such as "password protected" or "no password".
+ */
+export function findPasswords(...texts: Array<string | undefined>): string[] {
+  const found: string[] = []
   for (const text of texts) {
-    const match = text?.match(/\bpass(?:word)?\s*(?:is\s*)?[:=-]?\s*["'`]?([^\s"'`<>]{1,64})/i)
-    if (match) return match[1].replace(/[.,;)]+$/, '')
+    if (!text) continue
+    const lines = text.split(/\r?\n/)
+    for (const [index, line] of lines.entries()) {
+      for (const match of line.matchAll(PASSWORD_LABEL)) {
+        const before = line.slice(0, match.index)
+        if (/\b(?:no|without|any|wrong|forgot|forgotten|your)\s*$/i.test(before)) continue
+        const rest = line.slice(match.index! + match[0].length)
+        const parts = rest.match(/^\s*(?:\(s\))?\s*(?:for\b[^:=\n]{0,30}(?=[:=]))?\s*(is\b)?\s*([:=–—-]+)?\s*(.*)$/i)
+        if (!parts) continue
+        const [, is, separator, value] = parts
+        // Short labels ("pass", "pw") need ":" / "=" / "is", or "pass the check" would count.
+        if (match[1].length <= 4 && !is && !separator) continue
+        let candidate = passwordValue(value)
+        if (!candidate && !value.trim() && (separator || is)) {
+          const next = lines.slice(index + 1, index + 3).find((other) => other.trim())
+          if (next) candidate = passwordValue(next.trim())
+        }
+        if (candidate && !found.includes(candidate)) found.push(candidate)
+      }
+    }
   }
-  return
+  return found.slice(0, 5)
+}
+
+/** The first password a post or link note names. */
+export function archivePassword(...texts: Array<string | undefined>): string | undefined {
+  return findPasswords(...texts)[0]
 }
 
 export function isArchiveName(name: string): boolean {
@@ -124,6 +179,8 @@ export function archiveFiles(names: string[]): string[] {
 /** The forum's usual archive password. Always tried, after any password the post names. */
 export const DEFAULT_PASSWORD = 'cs.rin.ru'
 
-export function passwordsToTry(postPassword: string | undefined): string[] {
-  return [...new Set([postPassword, DEFAULT_PASSWORD].filter((value): value is string => !!value))]
+/** Passwords the post names, in order, then cs.rin.ru. */
+export function passwordsToTry(postPasswords: string | string[] | undefined): string[] {
+  const named = Array.isArray(postPasswords) ? postPasswords : [postPasswords]
+  return [...new Set([...named, DEFAULT_PASSWORD].filter((value): value is string => !!value))]
 }

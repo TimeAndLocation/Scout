@@ -232,6 +232,8 @@ export interface DownloadRequest {
   selected: number
   /** Post notes, used only to find an archive password. */
   notes?: string
+  /** Archive passwords the post names, in order. cs.rin.ru is always tried after them. */
+  passwords?: string[]
 }
 
 export type DownloadStatus =
@@ -323,7 +325,9 @@ export interface DownloadEntry {
   stage?: string
   /** What was checked after download, e.g. "SHA-256 matches pixeldrain". */
   verified?: string
-  /** Password named in the post, tried before cs.rin.ru. */
+  /** Passwords named in the post, tried in order before cs.rin.ru. */
+  postPasswords?: string[]
+  /** Older entries stored a single post password. Read only. */
   postPassword?: string
   /** The password that opened an encrypted archive. */
   password?: string
@@ -432,6 +436,8 @@ export interface BuildUpload {
   /** e.g. "Clean Steam files", "Goldberg emu", "Repack" */
   flavor?: string
   notes?: string
+  /** Archive passwords the post names, e.g. "Archive Password: GHRS". */
+  passwords?: string[]
   sourcePostUrl?: string
   links: DownloadLink[]
 }

@@ -83,3 +83,13 @@ test('forum attachments are direct files unless they are torrents or screenshots
     ['https://example.invalid/v1.234/readme', 'other', undefined]
   ])
 })
+
+test('archive passwords come from anywhere in the post, own lines first', () => {
+  const html = fixture('topic').replace('RAM: 2 GB', `Archive Password: GHRS<br>
+    Build 111111<br>https://pixeldrain.com/u/first<br>
+    Build 222222<br>Password: <code>other</code><br>https://pixeldrain.com/u/second`)
+  const { builds } = parseTopic(html)
+  const byId = Object.fromEntries(builds.map(build => [build.buildId, build.passwords]))
+  assert.deepEqual(byId['111111'], ['GHRS', 'other'])
+  assert.deepEqual(byId['222222'], ['other', 'GHRS'])
+})

@@ -1,6 +1,7 @@
 import { load, type CheerioAPI, type Cheerio } from 'cheerio'
 import type { AnyNode, Element } from 'domhandler'
 import type { BuildUpload, DownloadLink, ForumTopic, Uploader, UploaderProfile } from '@shared/types'
+import { findPasswords } from '../../../shared/downloads.ts'
 
 export const CSRIN_ORIGIN = 'https://cs.rin.ru'
 export const CSRIN_FORUM = `${CSRIN_ORIGIN}/forum`
@@ -318,7 +319,11 @@ function parseBuilds(dom: CheerioAPI, body: Cheerio<Element>, postId: string, po
     }
   }
   if (group.links.length) groups.push(group)
+  // A password can sit anywhere in the post (often one line for every link),
+  // so each build tries its own lines first, then the rest of the post.
+  const postPasswords = findPasswords(text.replace(/\u0001\d+\u0002/g, ' '))
   return groups.flatMap(({ text, links, buildId, version: number, patch }, index) => {
+    const passwords = [...new Set([...findPasswords(text), ...postPasswords])]
     const version = number || text.match(/\bhotfix\s*#?\s*\d+\b/i)?.[0]
     const notes = text.split('\n').find((line) => /^(?:notes?|requires?|includes?|compatible with|updated from)\b/i.test(line) && line.length > 9)
     return splitLinks(text, links).map(({ links: mirrors, small }) => {
@@ -330,6 +335,7 @@ function parseBuilds(dom: CheerioAPI, body: Cheerio<Element>, postId: string, po
         sourcePostUrl: `${CSRIN_FORUM}/viewtopic.php?p=${postId}#p${postId}`,
         label: number ? `v${number}` : version || (buildId ? `Build ${buildId}` : 'Unversioned'),
         notes: [warning, notes?.split(/(?<=[.!?])\s+/)[0].slice(0, 160)].filter(Boolean).join(' ') || undefined,
+        passwords: passwords.length ? passwords : undefined,
         links: mirrors
       }
     })

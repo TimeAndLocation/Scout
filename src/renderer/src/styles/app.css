@@ -1582,6 +1582,36 @@ a.badge:hover {
   max-width: 88ch;
 }
 
+.build-password {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.build-password > span:first-child {
+  color: var(--text-3);
+}
+
+.build-password-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.build-password code {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+
+.build-password .icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
 .build-details p + p {
   margin-top: 4px;
 }
