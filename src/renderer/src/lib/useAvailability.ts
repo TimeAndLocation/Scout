@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AuthStatus, AvailabilityResult } from '@shared/types'
+import type { AuthStatus, AvailabilityResult, AvailabilitySummary } from '@shared/types'
 import { api, errorInfo, newRequestId, type ErrorInfo } from './api'
 
 export type CheckState =
@@ -27,6 +27,7 @@ function initial(key: string | null): CheckState {
  * for the same key is shown immediately.
  */
 export function useAvailabilityCheck(key: string | null) {
+  const qc = useQueryClient()
   const [state, setState] = useState<CheckState>(() => initial(key))
   const requestRef = useRef<string | null>(null)
   const partialRef = useRef<AvailabilityResult | undefined>(undefined)
@@ -70,6 +71,7 @@ export function useAvailabilityCheck(key: string | null) {
         partialRef.current = undefined
         if (key) resultCache.set(key, result)
         setState({ status: 'done', result })
+        void qc.invalidateQueries({ queryKey: ['availability-index'] })
       } catch (err) {
         if (requestRef.current !== id) return
         const info = errorInfo(err)
@@ -90,7 +92,7 @@ export function useAvailabilityCheck(key: string | null) {
         if (requestRef.current === id) requestRef.current = null
       }
     },
-    [key]
+    [key, qc]
   )
 
   const cancel = useCallback(() => {
@@ -109,6 +111,21 @@ export function useAvailabilityCheck(key: string | null) {
   }, [key])
 
   return { state, run, cancel }
+}
+
+const NO_CHECKS: Record<number, AvailabilitySummary> = {}
+
+/**
+ * The last finished check per Steam app, read from a local file in the main
+ * process. Never starts a check, so grids can use it freely.
+ */
+export function useCachedChecks(): Record<number, AvailabilitySummary> {
+  const { data } = useQuery({
+    queryKey: ['availability-index'],
+    queryFn: () => api.availability.cached(),
+    staleTime: Infinity
+  })
+  return data ?? NO_CHECKS
 }
 
 export function useAuthStatus() {

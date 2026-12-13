@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio'
-import type { ReviewSort, ReviewsPage, SteamReview } from '@shared/types'
+import type { ReviewFilter, ReviewSort, ReviewsPage, SteamReview } from '@shared/types'
 import { createCache } from '../cache'
 import { getText } from '../http'
 
@@ -19,14 +19,26 @@ const FILTERS: Record<ReviewSort, string> = {
   recent: 'mostrecent'
 }
 
-function firstPageParams(appId: number, sort: ReviewSort): URLSearchParams {
+/**
+ * App hub sub-sections: 10 lists every review, 16 only recommendations and 17
+ * only the others (the same feeds as /positivereviews/ and /negativereviews/).
+ * Verified against live responses on 2026-12-13. The next-page form repeats
+ * the sub-section, so the cursor keeps the filter.
+ */
+const SUBSECTIONS: Record<ReviewFilter, string> = {
+  all: '10',
+  positive: '16',
+  negative: '17'
+}
+
+function firstPageParams(appId: number, sort: ReviewSort, filter: ReviewFilter): URLSearchParams {
   return new URLSearchParams({
     userreviewsoffset: '0',
     p: '1',
     numperpage: '10',
     browsefilter: FILTERS[sort],
     appid: String(appId),
-    appHubSubSection: '10',
+    appHubSubSection: SUBSECTIONS[filter],
     l: 'english',
     filterLanguage: 'default',
     searchText: '',
@@ -87,8 +99,13 @@ function parse(html: string): ReviewsPage {
   return { reviews, next }
 }
 
-export async function getReviews(appId: number, sort: ReviewSort, cursor?: string | null): Promise<ReviewsPage> {
-  const params = cursor ? new URLSearchParams(cursor) : firstPageParams(appId, sort)
+export async function getReviews(
+  appId: number,
+  sort: ReviewSort,
+  cursor?: string | null,
+  filter: ReviewFilter = 'all'
+): Promise<ReviewsPage> {
+  const params = cursor ? new URLSearchParams(cursor) : firstPageParams(appId, sort, SUBSECTIONS[filter] ? filter : 'all')
   params.set('forceanon', '1')
   const url = `https://steamcommunity.com/app/${appId}/homecontent/?${params}`
   return cache.wrap(url, async () => parse(await getText(url)))

@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { AlertTriangle, SearchX, WifiOff } from 'lucide-react'
+import type { ErrorInfo } from '@renderer/lib/api'
 
 export function Spinner({ label = 'Loading' }: { label?: string }): ReactNode {
   return <span className="spinner" role="status" aria-label={label} />
@@ -70,6 +72,51 @@ export function StatePanel({
       <h3>{title}</h3>
       {children && <p>{children}</p>}
       {actions && <div className="actions">{actions}</div>}
+    </div>
+  )
+}
+
+/**
+ * A failed Steam request, said plainly: what went wrong, the technical reason
+ * underneath, and a way to try again.
+ */
+export function SteamErrorState({
+  error,
+  onRetry,
+  retrying,
+  notFoundTitle = 'Steam has no page for this',
+  extra,
+  compact
+}: {
+  error: ErrorInfo
+  onRetry(): void
+  retrying?: boolean
+  notFoundTitle?: string
+  extra?: ReactNode
+  compact?: boolean
+}): ReactNode {
+  const offline = error.code === 'NETWORK'
+  const missing = error.code === 'NOT_FOUND'
+  const title = offline ? "Couldn't reach Steam" : missing ? notFoundTitle : 'Steam sent an error'
+  const lede = offline
+    ? 'Scout could not connect to Steam. Check your internet connection, then try again.'
+    : missing
+      ? 'It may have been removed, or it is not sold in your store region.'
+      : 'Steam answered, but not with what Scout expected. This is usually brief.'
+  const Icon = offline ? WifiOff : missing ? SearchX : AlertTriangle
+  return (
+    <div className={`state error-state${compact ? ' compact' : ''}`} role="alert">
+      <Icon size={30} />
+      <h3>{title}</h3>
+      <p>{lede}</p>
+      {error.message && !missing && <p className="state-detail">{error.message}</p>}
+      <div className="actions">
+        <button className="btn primary" onClick={onRetry} disabled={retrying}>
+          {retrying ? <Spinner /> : null}
+          Try again
+        </button>
+        {extra}
+      </div>
     </div>
   )
 }

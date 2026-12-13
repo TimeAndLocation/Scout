@@ -17,7 +17,7 @@ const api: AppApi = {
     details: (appId) => invoke(IPC.steamDetails, appId),
     tags: () => invoke(IPC.steamTags),
     buildInfo: (appId) => invoke(IPC.steamBuildInfo, appId),
-    reviews: (appId, sort, cursor) => invoke(IPC.steamReviews, appId, sort, cursor),
+    reviews: (appId, sort, cursor, filter) => invoke(IPC.steamReviews, appId, sort, cursor, filter),
     news: (appId, offset) => invoke(IPC.steamNews, appId, offset)
   },
   availability: {
@@ -29,7 +29,8 @@ const api: AppApi = {
       const wrapped = (_e: Electron.IpcRendererEvent, progress: AvailabilityProgress): void => listener(progress)
       ipcRenderer.on(IPC.availabilityProgress, wrapped)
       return () => ipcRenderer.removeListener(IPC.availabilityProgress, wrapped)
-    }
+    },
+    cached: () => invoke(IPC.availabilityCached)
   },
   auth: {
     status: (refresh) => invoke(IPC.authStatus, refresh),
@@ -86,6 +87,7 @@ const api: AppApi = {
     browseExecutable: (id) => invoke(IPC.libraryBrowseExecutable, id),
     addFolder: () => invoke(IPC.libraryAddFolder),
     refresh: () => invoke(IPC.libraryRefresh),
+    size: (id) => invoke(IPC.librarySize, id),
     onChanged: (listener) => {
       const wrapped = (_e: Electron.IpcRendererEvent, games: LibraryGame[]): void => listener(games)
       ipcRenderer.on(IPC.libraryChanged, wrapped)

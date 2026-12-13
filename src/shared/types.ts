@@ -134,6 +134,9 @@ export interface GameDetails {
 
 export type ReviewSort = 'helpful' | 'recent'
 
+/** Which reviews to list: every review, only recommendations, or only the others. */
+export type ReviewFilter = 'all' | 'positive' | 'negative'
+
 export interface SteamReview {
   id: string
   recommended: boolean
@@ -342,6 +345,8 @@ export interface DownloadEntry {
   archivesDeleted?: boolean
   createdAt: number
   finishedAt?: number
+  /** When the download was last paused. */
+  pausedAt?: number
   status: DownloadStatus
   /** Bytes received across all parts. */
   received: number
@@ -513,6 +518,32 @@ export interface AvailabilityResult {
   totalPages?: number
   /** Unix ms */
   checkedAt: number
+}
+
+/**
+ * The last finished check for a Steam app, kept on disk so the Store can tag
+ * games without running a check. Read-only for the renderer.
+ */
+export interface AvailabilitySummary {
+  appId: number
+  status: 'found' | 'not-found'
+  /** Number of releases listed in the topic. */
+  builds: number
+  /** Whether one of them matches Steam's current build. */
+  hasLatest: boolean
+  mock: boolean
+  /** Unix ms */
+  checkedAt: number
+}
+
+/** Disk usage of a library game's folder. */
+export interface FolderSize {
+  bytes: number
+  files: number
+  /** Unix ms */
+  measuredAt: number
+  /** The walk stopped at its file limit, so `bytes` is a lower bound. */
+  partial?: boolean
 }
 
 export interface AvailabilityProgress {

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { AlertTriangle, ExternalLink, MessageSquareOff, ThumbsDown, ThumbsUp, X } from 'lucide-react'
-import type { ReviewSort, ReviewSummary, SteamReview } from '@shared/types'
+import type { ReviewFilter, ReviewSort, ReviewSummary, SteamReview } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { formatDay, formatNumber, reviewBand } from '@renderer/lib/format'
 import { SteamHtml } from './SteamHtml'
@@ -38,7 +38,9 @@ function ReviewItem({ review }: { review: SteamReview }): ReactNode {
           {review.recommended ? 'Recommended' : 'Not recommended'}
         </span>
         {review.hoursOnRecord !== undefined && (
-          <span className="review-hours num">{formatNumber(review.hoursOnRecord)} hrs played</span>
+          <span className="review-hours num">
+            {formatNumber(review.hoursOnRecord)} {review.hoursOnRecord === 1 ? 'hour' : 'hours'} played
+          </span>
         )}
       </header>
       <div className="review-byline">
@@ -72,13 +74,9 @@ function ReviewItem({ review }: { review: SteamReview }): ReactNode {
           </span>
         ) : null}
         {review.url && (
-          <button
-            className="icon-btn"
-            data-tip="Open on Steam"
-            aria-label="Open on Steam"
-            onClick={() => void api.openExternal(review.url!)}
-          >
-            <ExternalLink size={14} />
+          <button className="btn ghost sm review-link" onClick={() => void api.openExternal(review.url!)}>
+            View on Steam
+            <ExternalLink size={13} />
           </button>
         )}
       </footer>
@@ -95,13 +93,14 @@ interface ReviewsDrawerProps {
 
 export function ReviewsDrawer({ appId, name, summary, onClose }: ReviewsDrawerProps): ReactNode {
   const [sort, setSort] = useState<ReviewSort>('helpful')
+  const [filter, setFilter] = useState<ReviewFilter>('all')
   const bodyRef = useRef<HTMLDivElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
   const drawerRef = useRef<HTMLElement>(null)
 
   const reviews = useInfiniteQuery({
-    queryKey: ['reviews', appId, sort],
-    queryFn: ({ pageParam }) => api.steam.reviews(appId, sort, pageParam),
+    queryKey: ['reviews', appId, sort, filter],
+    queryFn: ({ pageParam }) => api.steam.reviews(appId, sort, pageParam, filter),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next ?? undefined,
     staleTime: 10 * 60_000
@@ -118,7 +117,7 @@ export function ReviewsDrawer({ appId, name, summary, onClose }: ReviewsDrawerPr
 
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 })
-  }, [sort])
+  }, [sort, filter])
 
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = reviews
   const items = reviews.data?.pages.flatMap((p) => p.reviews) ?? []
@@ -159,7 +158,13 @@ export function ReviewsDrawer({ appId, name, summary, onClose }: ReviewsDrawerPr
       </StatePanel>
     )
   } else if (!items.length) {
-    list = <StatePanel compact icon={<MessageSquareOff size={26} />} title="No reviews yet" />
+    list = (
+      <StatePanel
+        compact
+        icon={<MessageSquareOff size={26} />}
+        title={filter === 'positive' ? 'No positive reviews' : filter === 'negative' ? 'No negative reviews' : 'No reviews yet'}
+      />
+    )
   } else {
     list = (
       <>
@@ -204,15 +209,27 @@ export function ReviewsDrawer({ appId, name, summary, onClose }: ReviewsDrawerPr
               </span>
             </div>
           )}
-          <Segmented<ReviewSort>
-            label="Sort reviews"
-            value={sort}
-            onChange={setSort}
-            options={[
-              { value: 'helpful', label: 'Most helpful' },
-              { value: 'recent', label: 'Most recent' }
-            ]}
-          />
+          <div className="drawer-controls">
+            <Segmented<ReviewFilter>
+              label="Show reviews"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'positive', label: 'Positive', icon: <ThumbsUp size={13} /> },
+                { value: 'negative', label: 'Negative', icon: <ThumbsDown size={13} /> }
+              ]}
+            />
+            <Segmented<ReviewSort>
+              label="Sort reviews"
+              value={sort}
+              onChange={setSort}
+              options={[
+                { value: 'helpful', label: 'Most helpful' },
+                { value: 'recent', label: 'Most recent' }
+              ]}
+            />
+          </div>
         </div>
 
         <div className="drawer-body" ref={bodyRef}>

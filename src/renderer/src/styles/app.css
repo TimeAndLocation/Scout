@@ -67,15 +67,16 @@ img {
 [data-tip]::after {
   content: attr(data-tip);
   position: absolute;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + 8px);
   left: 50%;
   z-index: 30;
-  padding: 4px 8px;
+  padding: 5px 9px;
   border-radius: var(--radius-sm);
-  background: var(--text);
-  color: var(--surface);
+  background: var(--tip-bg);
+  color: var(--tip-text);
+  box-shadow: 0 0 0 1px var(--tip-border), 0 4px 12px oklch(0 0 0 / 0.3);
   font-size: var(--text-xs);
-  font-weight: 550;
+  font-weight: 500;
   line-height: 1.4;
   letter-spacing: 0;
   white-space: nowrap;
@@ -99,7 +100,7 @@ img {
 /* Controls near the top edge show their tooltip below. */
 .tip-below[data-tip]::after,
 .lib-bar [data-tip]::after {
-  top: calc(100% + 6px);
+  top: calc(100% + 8px);
   bottom: auto;
   transform: translate(-50%, -3px);
 }
@@ -357,11 +358,6 @@ img {
   min-width: 0;
 }
 
-.theme-chip {
-  padding-top: 7px;
-  padding-bottom: 7px;
-}
-
 .account-chip .label small {
   color: var(--text-3);
   font-size: var(--text-xs);
@@ -419,6 +415,14 @@ img {
   padding: 28px 36px 64px;
   max-width: 1680px;
   margin: 0 auto;
+}
+
+/* Pages that are not grids share one left edge and one width. */
+.page.downloads,
+.page.settings,
+.page.forums-start {
+  max-width: calc(var(--page-max) + 72px);
+  margin: 0;
 }
 
 .page-header {
@@ -505,6 +509,21 @@ img {
   color: var(--text);
 }
 
+/* Secondary actions beside a filled button: a frame, no fill. */
+.btn.outline {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.btn.outline:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.btn.outline svg {
+  color: var(--text-3);
+}
+
 .btn.danger {
   color: var(--danger);
 }
@@ -558,6 +577,15 @@ img {
 
 .icon-btn:active:not(:disabled) {
   background: var(--surface-3);
+}
+
+/* Icon actions that sit among framed buttons get a frame at rest too. */
+.icon-btn.framed {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.icon-btn.framed:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 
 .icon-btn:disabled {
@@ -752,11 +780,12 @@ img {
   border: 1px solid var(--border);
 }
 
+/* One height for every segmented control: 24px segments in a 32px track. */
 .segmented button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  height: 24px;
   padding: 0 12px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -781,7 +810,7 @@ img {
   border-radius: var(--radius-sm);
   border: 0;
   background: var(--track);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
+  box-shadow: inset 0 0 0 1px var(--switch-edge);
   cursor: pointer;
   transition: background var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
 }
@@ -941,6 +970,16 @@ a.badge:hover {
   padding: 40px 16px;
 }
 
+.state .state-detail {
+  margin-top: -4px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+.error-state > svg {
+  color: var(--warning);
+}
+
 /* ---------------------------------------------------------- browse */
 
 .browse-toolbar {
@@ -971,17 +1010,29 @@ a.badge:hover {
   margin-bottom: -1px;
 }
 
-.tile-flag {
+/* What Scout already knows about a game, pinned to the capsule's top-left corner. */
+.tile-flags {
   position: absolute;
   top: 8px;
   left: 8px;
   z-index: 1;
+  display: flex;
+  gap: 4px;
+}
+
+.tile-flag {
   padding: 2px 7px;
   border-radius: var(--radius-xs);
-  background: oklch(0.16 0.006 70 / 0.88);
+  background: oklch(0.16 0.006 70 / 0.9);
   color: oklch(0.95 0.005 80);
   font-size: var(--text-xs);
   font-weight: 600;
+  line-height: 1.4;
+}
+
+.tile-flag.csrin {
+  background: oklch(0.8 0.14 64);
+  color: oklch(0.2 0.04 60);
 }
 
 .toolbar-top {
@@ -1201,18 +1252,17 @@ a.badge:hover {
   flex-direction: column;
   gap: 10px;
   min-width: 0;
-  margin: -8px;
-  padding: 8px 8px 10px;
-  border-radius: calc(var(--radius-md) + 4px);
   color: inherit;
-  transition: background var(--dur) var(--ease-out), box-shadow var(--dur) var(--ease-out);
 }
 
+/* Hover stays inside the column: the art gets a frame and lifts, the tags rise over it. */
 .game-tile:hover,
 .game-tile:focus-visible {
   text-decoration: none;
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.game-tile:hover .art::after {
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.18), 0 0 0 1px var(--border-strong);
 }
 
 /* Up to three Steam tags rise over the art on hover, so a capsule says more than its title. */
@@ -1220,24 +1270,44 @@ a.badge:hover {
   position: absolute;
   inset: auto 0 0 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 28px 8px 8px;
-  background: linear-gradient(to top, oklch(0.12 0.006 70 / 0.82), oklch(0.12 0.006 70 / 0));
+  flex-direction: column;
+  gap: 6px;
+  padding: 40px 8px 8px;
+  background: linear-gradient(to top, oklch(0.12 0.006 70 / 0.88) 0%, oklch(0.12 0.006 70 / 0.6) 45%, oklch(0.12 0.006 70 / 0));
   opacity: 0;
   transform: translateY(6px);
   transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out);
   pointer-events: none;
 }
 
-.tile-tags span {
-  padding: 2px 6px;
+/* One row of tags; a tag that would wrap is left out rather than cut. */
+.tile-tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  height: 22px;
+  overflow: hidden;
+}
+
+.tile-tag-row span {
+  padding: 2px 7px;
   border-radius: var(--radius-xs);
-  background: oklch(0.16 0.006 70 / 0.78);
+  background: oklch(0.2 0.007 70 / 0.92);
+  box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.12);
   color: oklch(0.95 0.005 80);
   font-size: var(--text-xs);
-  font-weight: 550;
+  font-weight: 500;
   line-height: 1.4;
+}
+
+.tile-check {
+  color: oklch(0.93 0.006 80);
+  font-size: var(--text-xs);
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px oklch(0 0 0 / 0.6);
 }
 
 .game-tile:hover .tile-tags,
@@ -1462,6 +1532,16 @@ a.badge:hover {
   height: 88px;
   background: linear-gradient(to bottom, oklch(from var(--surface) l c h / 0), var(--surface));
   pointer-events: none;
+}
+
+:root[data-theme='light'] .hero::after,
+:root[data-theme='light'] .lib-hero::after {
+  display: none;
+}
+
+:root[data-theme='light'] .hero,
+:root[data-theme='light'] .lib-hero {
+  border-bottom: 1px solid var(--border);
 }
 
 .hero-mark {
@@ -2543,12 +2623,24 @@ a.badge:hover {
 
 .drawer-summary {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
   gap: 16px;
   padding: 18px 28px;
   border-bottom: 1px solid var(--border);
+}
+
+/* Which reviews on the left, their order on the right. */
+.drawer-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.drawer-controls .segmented button[aria-checked='true'] svg {
+  color: var(--text-2);
 }
 
 .score {
@@ -2682,8 +2774,15 @@ a.badge:hover {
   color: var(--text-3);
 }
 
-.review-foot .icon-btn {
+.review-foot .review-link {
   margin-left: auto;
+  margin-right: -10px;
+  gap: 6px;
+  color: var(--text-2);
+}
+
+.review-foot .review-link:hover {
+  color: var(--text);
 }
 
 /* ------------------------------------------------------------ forums */
@@ -2720,10 +2819,9 @@ a.badge:hover {
   font-weight: 600;
 }
 
-/* Before a search the page is one balanced column in the middle of the pane. */
+/* Before a search the page starts on the same left edge as the results. */
 .forums-start-inner {
-  max-width: 820px;
-  margin: 0 auto;
+  max-width: var(--page-max);
 }
 
 .forums-help {
@@ -2830,9 +2928,10 @@ a.badge:hover {
 
 .topic-row .m {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  row-gap: 2px;
+  min-width: 0;
+  white-space: nowrap;
   margin-top: 2px;
   font-size: var(--text-xs);
   color: var(--text-3);
@@ -2843,6 +2942,13 @@ a.badge:hover {
   padding-left: 10px;
   border-left: 1px solid var(--border-strong);
   line-height: 12px;
+}
+
+/* One meta line: the last item shortens instead of wrapping under a separator. */
+.topic-row .m > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .forums-detail {
@@ -2882,17 +2988,19 @@ a.badge:hover {
 
 /* Where the builds will land once a check runs. */
 .topic-preview {
-  max-width: 620px;
   margin-top: 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
 
+/* The same columns as the availability table, so nothing moves when a check fills it in. */
 .topic-preview-head {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) 1fr 0.8fr 0.9fr;
-  gap: 12px;
-  padding: 10px 20px;
+  grid-template-columns: 18px minmax(135px, 1.2fr) 122px minmax(110px, 1fr) 84px 110px;
+  gap: 10px;
+  min-height: 32px;
+  align-items: center;
+  padding: 6px 18px 6px 12px;
   border-bottom: 1px solid var(--border);
   color: var(--text-3);
   font-size: var(--text-xs);
@@ -2913,7 +3021,6 @@ a.badge:hover {
 }
 
 .topic-card {
-  max-width: 620px;
   margin-top: 28px;
   padding: 18px 20px;
   border: 1px solid var(--border);
@@ -2936,14 +3043,9 @@ a.badge:hover {
 
 /* ------------------------------------------------------------ settings */
 
-.page.settings {
-  max-width: 1200px;
-  margin: 0;
-}
-
 .settings-layout {
   display: grid;
-  grid-template-columns: 180px minmax(0, 760px);
+  grid-template-columns: 180px minmax(0, 1fr);
   gap: 40px;
   align-items: start;
 }
@@ -2960,13 +3062,20 @@ a.badge:hover {
   transition: border-color var(--dur) var(--ease-out);
 }
 
+.settings-header {
+  transition: border-color var(--dur) var(--ease-out), padding var(--dur) var(--ease-out);
+}
+
+/* Scrolled: a 56px bar, like the compact headers on Game and Library. */
 .settings-header.stuck {
   border-bottom-color: var(--border);
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 
 .settings-index {
   position: sticky;
-  top: 100px;
+  top: 68px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -3187,15 +3296,19 @@ input[type='search']::-webkit-search-cancel-button {
 
 /* ------------------------------------------------------------ downloads page */
 
-.page.downloads {
-  max-width: 1080px;
-  margin: 0;
-}
-
 .page-header-end {
   display: flex;
   align-items: center;
   gap: 16px;
+}
+
+.dl-remaining {
+  padding-right: 16px;
+  border-right: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.2;
 }
 
 .dl-section + .dl-section {
@@ -3237,7 +3350,7 @@ input[type='search']::-webkit-search-cancel-button {
 /* One grid for every section, so status, size, percent/time and actions share columns. */
 .dl-line {
   display: grid;
-  grid-template-columns: 64px minmax(220px, 1fr) 132px 128px 96px 148px;
+  grid-template-columns: 64px minmax(220px, 1fr) 132px 128px 96px 156px;
   align-items: center;
   column-gap: 16px;
   row-gap: 6px;
@@ -3350,13 +3463,13 @@ input[type='search']::-webkit-search-cancel-button {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
-  padding-left: 8px;
+  gap: 6px;
+  padding-left: 16px;
 }
 
-/* Every icon action is a 32px framed target: a hairline frame on hover, a fill when pressed. */
+/* Every icon action is a 32px framed target: a quiet frame at rest, stronger on hover, a fill when pressed. */
 .dl-actions .icon-btn {
-  box-shadow: inset 0 0 0 1px transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out),
     box-shadow var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
 }
@@ -3369,13 +3482,23 @@ input[type='search']::-webkit-search-cancel-button {
   background: var(--surface-3);
 }
 
+/* Icon actions that sit among framed buttons get a frame at rest too. */
+.icon-btn.framed {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.icon-btn.framed:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
 .dl-actions .btn.sm + .icon-btn {
-  margin-left: 4px;
+  margin-left: 2px;
 }
 
 /* The details chevron stays quiet until the row is pointed at or focused. */
-.dl-expand {
-  opacity: 0.55;
+.dl-actions .dl-expand {
+  opacity: 0.4;
+  box-shadow: none;
 }
 
 .dl-line:hover .dl-expand,
@@ -3683,7 +3806,6 @@ input[type='search']::-webkit-search-cancel-button {
   flex: 1;
   justify-content: center;
   padding: 0 6px;
-  height: 24px;
   font-size: var(--text-xs);
 }
 
@@ -4060,12 +4182,13 @@ input[type='search']::-webkit-search-cancel-button {
   white-space: nowrap;
 }
 
-/* Compact: the game's name joins the bar, so the version steps aside. Play matches the 34px compact header buttons. */
+/* Compact: the game's name joins the bar. Play matches the 34px compact header buttons. */
 .lib-bar.stuck {
   gap: 18px;
 }
 
-.lib-bar.stuck .lib-stats > div:nth-child(3) {
+/* The name takes the room Last played had; play time and version stay. */
+.lib-bar.stuck .lib-stats > div:first-child {
   display: none;
 }
 
@@ -4090,17 +4213,17 @@ input[type='search']::-webkit-search-cancel-button {
 }
 
 .lib-bar-link {
-  height: 36px;
+  height: 32px;
 }
 
 .lib-bar-btn {
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
   border-radius: var(--radius-sm);
-  border: 1px solid transparent;
+  border: 1px solid var(--border);
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
@@ -4110,7 +4233,7 @@ input[type='search']::-webkit-search-cancel-button {
 .lib-bar-btn:hover,
 .lib-bar-btn[aria-expanded='true'] {
   background: var(--surface-2);
-  border-color: var(--border);
+  border-color: var(--border-strong);
   color: var(--text);
 }
 
@@ -4219,7 +4342,7 @@ input[type='search']::-webkit-search-cancel-button {
 
 .lib-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr) 316px;
   gap: 28px;
   padding: 22px 28px 56px;
   container-type: inline-size;
@@ -4298,6 +4421,14 @@ input[type='search']::-webkit-search-cancel-button {
   overflow-wrap: anywhere;
 }
 
+.lib-card .lib-facts {
+  grid-template-columns: 64px minmax(0, 1fr);
+}
+
+.kv-measuring {
+  color: var(--text-3);
+}
+
 .lib-facts .lib-fact-btn {
   margin: 4px 0 2px -10px;
   color: var(--text);
@@ -4335,11 +4466,10 @@ input[type='search']::-webkit-search-cancel-button {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 0 -12px 4px;
-  padding: 10px 12px;
+  margin: 0 -12px 12px;
+  padding: 12px;
   background: var(--surface);
-  border-bottom: 1px solid transparent;
-  transition: border-color var(--dur) var(--ease-out);
+  border-bottom: 1px solid var(--border);
 }
 
 .lib-section-head.stuck {
@@ -4351,7 +4481,6 @@ input[type='search']::-webkit-search-cancel-button {
 }
 
 .lib-section-head .segmented button {
-  height: 24px;
   padding: 0 10px;
   font-size: var(--text-xs);
 }
@@ -4788,11 +4917,6 @@ input[type='search']::-webkit-search-cancel-button {
   line-height: 1.3;
 }
 
-/* Idle: the chrome stays, quiet, above a short page about what opens here. */
-.browser-bar.idle .browser-url {
-  color: var(--text-3);
-}
-
 .browser-idle {
   flex: 1;
   overflow-y: auto;
@@ -4800,7 +4924,7 @@ input[type='search']::-webkit-search-cancel-button {
 }
 
 .browser-idle > * {
-  max-width: 820px;
+  max-width: var(--page-max);
 }
 
 .browser-idle-lede {
@@ -4864,11 +4988,18 @@ input[type='search']::-webkit-search-cancel-button {
   flex: none;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
+  width: 64px;
+  height: 30px;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
   background: var(--surface-3);
   color: var(--text-2);
+}
+
+.browser-recent-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .browser-recent-text {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { AlertTriangle, Search, SearchX, X } from 'lucide-react'
+import { Search, SearchX, X } from 'lucide-react'
 import type { BrowseQuery, GameSummary } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { hasFilters, parseBrowse, toParams } from '@renderer/lib/browseParams'
@@ -9,7 +9,7 @@ import { formatNumber } from '@renderer/lib/format'
 import { useSettings } from '@renderer/lib/settings'
 import { SortSelect, TagRow } from '@renderer/components/FilterBar'
 import { GameCard, GameCardSkeleton } from '@renderer/components/GameCard'
-import { Spinner, StatePanel } from '@renderer/components/ui'
+import { Spinner, StatePanel, SteamErrorState } from '@renderer/components/ui'
 
 const SKELETONS = Array.from({ length: 12 }, (_, i) => i)
 
@@ -121,17 +121,7 @@ export function BrowsePage(): ReactNode {
     )
   } else if (results.isError && !games.length) {
     body = (
-      <StatePanel
-        icon={<AlertTriangle size={32} />}
-        title="Couldn't load Steam"
-        actions={
-          <button className="btn" onClick={() => void results.refetch()}>
-            Try again
-          </button>
-        }
-      >
-        {errorInfo(results.error).message}
-      </StatePanel>
+      <SteamErrorState error={errorInfo(results.error)} onRetry={() => void results.refetch()} retrying={results.isFetching} notFoundTitle="Steam found nothing here" />
     )
   } else if (!games.length) {
     body = (

@@ -14,6 +14,7 @@
 
 .steam-html h1,
 .steam-html h2,
+.steam-html h3,
 .steam-html .bb_tag {
   display: block;
   color: var(--text);
@@ -26,20 +27,6 @@
 
 .steam-html h2:first-child,
 .steam-html .bb_tag:first-child {
-  margin-top: 0;
-}
-
-/* Headings typed in capitals read as small tracked labels instead of shouting. */
-.steam-html .caps {
-  color: var(--text);
-  font-size: var(--text-sm);
-  font-weight: 650;
-  letter-spacing: 0.07em;
-  line-height: 1.4;
-  margin: 2em 0 0.6em;
-}
-
-.steam-html .caps:first-child {
   margin-top: 0;
 }
 

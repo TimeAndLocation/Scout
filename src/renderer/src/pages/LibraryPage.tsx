@@ -362,14 +362,21 @@ function PlayButton({ game, onNeedsExecutable }: { game: LibraryGame; onNeedsExe
 
 function InfoCard({ game, onExecutable }: { game: LibraryGame; onExecutable(): void }): ReactNode {
   const source =
-    game.executableSource === 'steam' ? "From Steam's launch options" : game.executableSource === 'user' ? 'Chosen by you' : 'Picked by Scout'
+    game.executableSource === 'steam' ? 'Steam launch option' : game.executableSource === 'user' ? 'Chosen by you' : 'Picked by Scout'
+  const size = useQuery({
+    queryKey: ['folder-size', game.id, game.folder],
+    queryFn: () => api.library.size(game.id),
+    enabled: game.installed !== false,
+    staleTime: 60 * 60_000,
+    retry: 0
+  })
   return (
     <div className="lib-card">
       <h3>Install</h3>
       <dl className="kv lib-facts">
         <dt>Folder</dt>
         <dd>
-          <span className="dl-path lib-path" title={game.folder}>{middlePath(game.folder, 1)}</span>
+          <span className="dl-path lib-path" title={game.folder}>{game.folder.split(/[\\/]/).filter(Boolean).pop() ?? game.folder}</span>
           <button className="btn ghost sm lib-fact-btn" onClick={() => void api.library.reveal(game.id).catch(() => undefined)}>
             <FolderOpen size={13} /> Open folder
           </button>
@@ -388,6 +395,20 @@ function InfoCard({ game, onExecutable }: { game: LibraryGame; onExecutable(): v
             <FileCog size={13} /> Change executable
           </button>
         </dd>
+        {game.installed !== false && (
+          <>
+            <dt>Size</dt>
+            <dd className="num">
+              {size.data ? (
+                `${size.data.partial ? 'Over ' : ''}${formatBytes(size.data.bytes)}`
+              ) : size.isError ? (
+                <span className="muted">Unknown</span>
+              ) : (
+                <span className="kv-measuring">Measuring…</span>
+              )}
+            </dd>
+          </>
+        )}
         {game.flavor && (
           <>
             <dt>Build</dt>
@@ -496,7 +517,7 @@ function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void })
         </dl>
         <span className="spacer" />
         {game.appId && (
-          <Link className="btn ghost lib-bar-link" to={`/game/${game.appId}`}>
+          <Link className="btn outline lib-bar-link" to={`/game/${game.appId}`}>
             <ShoppingBag size={15} /> <span>Store page</span>
           </Link>
         )}

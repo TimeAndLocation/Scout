@@ -6,9 +6,9 @@
 
 :root {
   --font-sans: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'Cascadia Mono', 'Cascadia Code', 'JetBrains Mono', Consolas, ui-monospace, monospace;
+  --font-mono: 'JetBrains Mono Variable', 'Cascadia Mono', Consolas, ui-monospace, monospace;
 
-  --text-xs: 0.75rem;   /* 12, the floor for any text */
+  --text-xs: 0.78125rem; /* 12.5, the floor for any text */
   --text-mono: 0.78125rem; /* 12.5, every path and code value */
   --text-sm: 0.8125rem; /* 13 */
   --text-md: 0.875rem;  /* 14, body */
@@ -27,6 +27,8 @@
   --titlebar-h: 44px;
   /* Height of the compact sticky headers on Game and Library. */
   --compact-h: 56px;
+  /* Width of every page that is not a grid (Downloads, Settings, Forum search, Browser). */
+  --page-max: 1080px;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1); /* ease-out-quint */
   --dur-fast: 140ms;
@@ -78,6 +80,12 @@
   --track: oklch(0.34 0.009 70);
   --knob-off: oklch(0.72 0.008 75);
   --knob-on: oklch(0.99 0.004 80);
+  /* Off switch outline: 3:1 against --surface. */
+  --switch-edge: oklch(0.56 0.008 75);
+
+  --tip-bg: oklch(0.275 0.008 70);
+  --tip-border: oklch(0.37 0.009 70);
+  --tip-text: oklch(0.95 0.005 80);
 }
 
 :root[data-theme='light'] {
@@ -124,4 +132,9 @@
   --track: oklch(0.86 0.008 76);
   --knob-off: oklch(0.99 0.002 80);
   --knob-on: oklch(0.99 0.004 80);
+  --switch-edge: oklch(0.6 0.01 75);
+
+  --tip-bg: oklch(0.26 0.01 70);
+  --tip-border: oklch(0.26 0.01 70);
+  --tip-text: oklch(0.97 0.004 80);
 }

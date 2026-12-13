@@ -1,8 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
-  ArrowLeft,
-  ArrowRight,
   Check,
   Copy,
   Download,
@@ -42,26 +40,23 @@ function CopyChip({ label, text }: { label: string; text: string }): ReactNode {
   )
 }
 
-/** The browser chrome with nothing loaded: the controls are there, but idle. */
-function IdleBar(): ReactNode {
+function RecentThumb({ entry, busy }: { entry: DownloadEntry; busy: boolean }): ReactNode {
+  const [broken, setBroken] = useState(false)
   return (
-    <div className="browser-bar idle" aria-label="Browser controls">
-      <div className="browser-nav">
-        <button type="button" className="icon-btn" disabled aria-label="Back">
-          <ArrowLeft size={15} />
-        </button>
-        <button type="button" className="icon-btn" disabled aria-label="Forward">
-          <ArrowRight size={15} />
-        </button>
-        <button type="button" className="icon-btn" disabled aria-label="Reload">
-          <RotateCw size={14} />
-        </button>
-      </div>
-      <div className="browser-url">
-        <Globe size={12} className="browser-lock" />
-        <span>No page open</span>
-      </div>
-    </div>
+    <span className="browser-recent-icon" aria-hidden>
+      {busy ? (
+        <Spinner />
+      ) : entry.appId && !broken ? (
+        <img
+          src={`https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${entry.appId}/capsule_184x69.jpg`}
+          alt=""
+          decoding="async"
+          onError={() => setBroken(true)}
+        />
+      ) : (
+        <Globe size={16} />
+      )}
+    </span>
   )
 }
 
@@ -98,9 +93,7 @@ function RecentPages({ entries }: { entries: DownloadEntry[] }): ReactNode {
         {entries.map((entry) => (
           <li key={entry.id}>
             <button type="button" onClick={() => void reopen(entry)} disabled={!!busy}>
-              <span className="browser-recent-icon" aria-hidden>
-                {busy === entry.id ? <Spinner /> : <Globe size={16} />}
-              </span>
+              <RecentThumb entry={entry} busy={busy === entry.id} />
               <span className="browser-recent-text">
                 <strong>
                   {entry.game} <span>{entry.version}</span>
@@ -201,13 +194,9 @@ export function BrowserPage(): ReactNode {
       .slice(0, 5)
     return (
       <div className="browser-page">
-        <IdleBar />
         <div className="browser-idle">
           <header className="page-header">
-            <div className="page-heading">
-              <h1 className="page-title">Browser</h1>
-              <span className="page-sub">No page open</span>
-            </div>
+            <h1 className="page-title">Browser</h1>
             <button className="btn" onClick={() => navigate('/downloads')}>
               <Download size={15} />
               View downloads
@@ -251,37 +240,16 @@ export function BrowserPage(): ReactNode {
   return (
     <div className="browser-page">
       <div className="browser-bar">
-        <div className="browser-nav">
-          <button
-            type="button"
-            className="icon-btn tip-below"
-            disabled={!browser.canGoBack}
-            onClick={() => void api.browser.navigate('back')}
-            aria-label="Back"
-            data-tip="Back"
-          >
-            <ArrowLeft size={15} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn tip-below"
-            disabled={!browser.canGoForward}
-            onClick={() => void api.browser.navigate('forward')}
-            aria-label="Forward"
-            data-tip="Forward"
-          >
-            <ArrowRight size={15} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn tip-below"
-            onClick={() => void api.browser.navigate(browser.loading ? 'stop' : 'reload')}
-            aria-label={browser.loading ? 'Stop' : 'Reload'}
-            data-tip={browser.loading ? 'Stop' : 'Reload'}
-          >
-            {browser.loading ? <X size={15} /> : <RotateCw size={14} />}
-          </button>
-        </div>
+        {/* Back and forward live in the title bar; they move through this page's history first. */}
+        <button
+          type="button"
+          className="icon-btn tip-below"
+          onClick={() => void api.browser.navigate(browser.loading ? 'stop' : 'reload')}
+          aria-label={browser.loading ? 'Stop' : 'Reload'}
+          data-tip={browser.loading ? 'Stop' : 'Reload'}
+        >
+          {browser.loading ? <X size={15} /> : <RotateCw size={14} />}
+        </button>
 
         <div className="browser-url" title={browser.url}>
           {isHttps ? <Lock size={12} className="browser-lock" /> : <Globe size={12} className="browser-lock" />}

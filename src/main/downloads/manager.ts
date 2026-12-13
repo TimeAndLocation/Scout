@@ -67,7 +67,13 @@ export function loadDownloads(): void {
     entry.stage = undefined
     if (!RUNNING.has(entry.status)) continue
     // Scout closed mid-way. The partial file stays, so it can continue later.
-    Object.assign(entry, { status: 'paused', speed: 0, retry: undefined, notice: 'Scout closed before this finished. Resume to continue.' })
+    Object.assign(entry, {
+      status: 'paused',
+      pausedAt: entry.pausedAt ?? Date.now(),
+      speed: 0,
+      retry: undefined,
+      notice: 'Scout closed before this finished. Resume to continue.'
+    })
   }
   persistNow()
   app.on('before-quit', persistNow)
@@ -525,7 +531,7 @@ async function run(entry: DownloadEntry): Promise<void> {
     if (signal.aborted) {
       const reason = signal.reason === 'pause' ? 'pause' : 'cancel'
       if (reason === 'pause') {
-        update(entry, { status: 'paused', speed: 0, retry: undefined, notice: undefined, stage: undefined }, true)
+        update(entry, { status: 'paused', pausedAt: Date.now(), speed: 0, retry: undefined, notice: undefined, stage: undefined }, true)
       } else {
         await discard(entry, extractTo)
         update(entry, { status: 'cancelled', speed: 0, retry: undefined, stage: undefined, finishedAt: Date.now() }, true)
@@ -624,7 +630,7 @@ function attachBrowserDownload(capture: CapturedBrowserDownload): string {
   browserControls.set(target.id, {
     pause: () => {
       if (!item.isPaused()) item.pause()
-      update(target, { status: 'paused', speed: 0 }, true)
+      update(target, { status: 'paused', pausedAt: Date.now(), speed: 0 }, true)
     },
     resume: () => {
       if (!item.canResume()) throw new Error('This browser download can no longer be resumed.')
@@ -645,6 +651,7 @@ function attachBrowserDownload(capture: CapturedBrowserDownload): string {
     const paused = item.isPaused() || itemState === 'interrupted'
     const patch: Partial<DownloadEntry> = {
       status: paused ? 'paused' : 'downloading',
+      ...(paused && target.status !== 'paused' ? { pausedAt: now } : {}),
       partReceived: received,
       partTotal: total,
       received: base + received,

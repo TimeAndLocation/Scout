@@ -2,8 +2,9 @@ import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Scale, ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { GameSummary } from '@shared/types'
-import { releaseYear, reviewBand } from '@renderer/lib/format'
+import { formatRelative, releaseYear, reviewBand } from '@renderer/lib/format'
 import { useLibrary } from '@renderer/lib/library'
+import { useCachedChecks } from '@renderer/lib/useAvailability'
 import { useTags } from './FilterBar'
 
 function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
@@ -20,6 +21,11 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
   const review = game.review?.tone !== 'none' ? game.review : undefined
   const band = reviewBand(review?.percent, review?.tone)
   const owned = useLibrary().some((entry) => entry.appId === game.appId)
+  const check = useCachedChecks()[game.appId]
+  // The flag already names cs.rin.ru, so the hover line only adds what the check found and when.
+  const checkLine = check
+    ? `${check.status === 'found' ? `${check.builds} ${check.builds === 1 ? 'build' : 'builds'}` : 'No builds on cs.rin.ru'}, checked ${formatRelative(check.checkedAt)}`
+    : undefined
   const tags = useTags()
   const tagNames = game.tagIds
     .map((id) => tags.find((tag) => tag.id === id)?.name)
@@ -27,7 +33,12 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
     .slice(0, 3)
 
   return (
-    <Link to={`/game/${game.appId}`} state={{ summary: game }} className="game-tile">
+    <Link
+      to={`/game/${game.appId}`}
+      state={{ summary: game }}
+      className="game-tile"
+      aria-label={[game.name, owned && 'in library', checkLine].filter(Boolean).join(', ')}
+    >
       <div className="art">
         <img
           ref={imgRef}
@@ -45,12 +56,22 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
           }}
         />
         {failed && <span className="art-fallback">{game.name}</span>}
-        {owned && <span className="tile-flag">In library</span>}
-        {tagNames.length > 0 && (
+        {(owned || check?.status === 'found') && (
+          <span className="tile-flags">
+            {owned && <span className="tile-flag">In library</span>}
+            {check?.status === 'found' && <span className="tile-flag csrin">On cs.rin.ru</span>}
+          </span>
+        )}
+        {(tagNames.length > 0 || checkLine) && (
           <span className="tile-tags" aria-hidden>
-            {tagNames.map((name) => (
-              <span key={name}>{name}</span>
-            ))}
+            {checkLine && <span className="tile-check">{checkLine}</span>}
+            {tagNames.length > 0 && (
+              <span className="tile-tag-row">
+                {tagNames.map((name) => (
+                  <span key={name}>{name}</span>
+                ))}
+              </span>
+            )}
           </span>
         )}
       </div>
@@ -62,7 +83,13 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
           <span>{year}</span>
           {review?.percent !== undefined ? (
             <span className={`tile-score ${band}`} title={`${review.label}, ${review.percent}% positive`} aria-label={`${review.percent}% positive, ${review.label}`}>
-              {band === 'negative' ? <ThumbsDown size={12} /> : band === 'mixed' ? <Scale size={12} /> : <ThumbsUp size={12} />}
+              {band === 'negative' ? (
+                <ThumbsDown size={13} strokeWidth={2.25} />
+              ) : band === 'mixed' ? (
+                <Scale size={14} strokeWidth={2.25} />
+              ) : (
+                <ThumbsUp size={13} strokeWidth={2.25} />
+              )}
               <span className="num">{review.percent}%</span>
             </span>
           ) : (

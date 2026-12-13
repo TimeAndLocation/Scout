@@ -1,7 +1,8 @@
 import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { AppError, IPC, type IpcResult } from '@shared/ipc'
-import type { BrowseQuery, DownloadRequest, ReviewSort, Settings } from '@shared/types'
+import type { BrowseQuery, DownloadRequest, ReviewFilter, ReviewSort, Settings } from '@shared/types'
 import * as availability from './availability/service'
+import { cachedChecks, clearCheckIndex } from './availability/checkIndex'
 import { getAuthStatus, logout, openLoginWindow } from './availability/csrin/client'
 import { clearAllCaches } from './services/cache'
 import { emulatorStatus, installEmulator, latestRelease, removeEmulator } from './downloads/emulator'
@@ -34,6 +35,7 @@ import {
   addFolder,
   browseExecutable,
   gameExecutables,
+  gameFolderSize,
   launchGame,
   listLibrary,
   refreshLibrary,
@@ -87,7 +89,7 @@ function settingsPatch(raw: Partial<Settings>): Partial<Settings> {
 }
 
 const id = (value: unknown): string => {
-  if (typeof value !== 'string' || !/^[a-z0-9]{4,40}$/.test(value)) throw new AppError('UNKNOWN', 'Invalid download id')
+  if (typeof value !== 'string' || !/^[a-z0-9]{2,40}$/.test(value)) throw new AppError('UNKNOWN', 'Invalid id')
   return value
 }
 
@@ -104,8 +106,8 @@ export function registerIpc(): void {
   handle(IPC.steamDetails, (_e, appId: number) => steam.details(appId))
   handle(IPC.steamTags, () => steam.tags())
   handle(IPC.steamBuildInfo, (_e, appId: number) => getBuildInfo(appId))
-  handle(IPC.steamReviews, (_e, appId: number, sort: ReviewSort, cursor?: string | null) =>
-    getReviews(appId, sort, cursor)
+  handle(IPC.steamReviews, (_e, appId: number, sort: ReviewSort, cursor?: string | null, filter?: ReviewFilter) =>
+    getReviews(appId, sort, cursor, filter === 'positive' || filter === 'negative' ? filter : 'all')
   )
   handle(IPC.steamNews, (_e, value: number, offset?: number) =>
     gameNews(appId(value), Number.isSafeInteger(offset) && offset! > 0 ? offset : 0)
@@ -119,6 +121,7 @@ export function registerIpc(): void {
   )
   handle(IPC.availabilitySearchForums, (_e, query: string) => availability.searchForums(query))
   handle(IPC.availabilityCancel, (_e, requestId: string) => availability.cancel(requestId))
+  handle(IPC.availabilityCached, () => cachedChecks(getSettings().useMockAvailability === true))
 
   handle(IPC.authStatus, (_e, refresh?: boolean) => getAuthStatus(refresh))
   handle(IPC.authOpenLogin, (e) => openLoginWindow(BrowserWindow.fromWebContents(e.sender) ?? undefined))
@@ -169,6 +172,7 @@ export function registerIpc(): void {
   handle(IPC.libraryBrowseExecutable, (e, value: string) => browseExecutable(id(value), BrowserWindow.fromWebContents(e.sender) ?? undefined))
   handle(IPC.libraryAddFolder, (e) => addFolder(BrowserWindow.fromWebContents(e.sender) ?? undefined))
   handle(IPC.libraryRefresh, () => refreshLibrary())
+  handle(IPC.librarySize, (_e, value: string) => gameFolderSize(id(value)))
 
   handle(IPC.torrentClients, (_e, refresh?: boolean) => torrentClients(refresh === true))
   handle(IPC.torrentOpen, (_e, url: string, client: string) => openTorrent(url, client))
@@ -185,5 +189,8 @@ export function registerIpc(): void {
     if (!isSafeExternal(url)) throw new AppError('UNKNOWN', 'Refusing to open this link type')
     await shell.openExternal(url)
   })
-  handle(IPC.clearCache, () => clearAllCaches())
+  handle(IPC.clearCache, () => {
+    clearAllCaches()
+    clearCheckIndex()
+  })
 }

@@ -8,17 +8,13 @@ import {
   LayoutGrid,
   Library,
   MessagesSquare,
-  Monitor,
-  Moon,
   Radar,
   Settings,
-  Sun,
   UserRound,
   UserRoundCheck,
   UserRoundX
 } from 'lucide-react'
 import { api } from '@renderer/lib/api'
-import { useSettings } from '@renderer/lib/settings'
 import { useAuthStatus } from '@renderer/lib/useAvailability'
 import { isUnfinished, useDownloads } from '@renderer/lib/downloads'
 import { useCrumb } from '@renderer/lib/crumb'
@@ -68,9 +64,6 @@ function Breadcrumb({ section }: { section: SectionPath }): ReactNode {
     </nav>
   )
 }
-
-const THEME_ORDER = ['dark', 'light', 'system'] as const
-const THEME_LABEL = { dark: 'Dark', light: 'Light', system: 'System' } as const
 
 /** Highest history index reached, so Forward knows when there is nothing ahead. */
 let maxIdx = 0
@@ -148,7 +141,6 @@ export function AppShell(): ReactNode {
   const contentRef = useRef<HTMLElement>(null)
   const navigate = useNavigate()
   const location = useLocation()
-  const { settings, update } = useSettings()
   const downloads = useDownloads()
   const openDownloads = downloads.filter(isUnfinished).length
   const failedDownloads = downloads.filter((entry) => entry.status === 'failed').length
@@ -156,9 +148,6 @@ export function AppShell(): ReactNode {
   const { section, nested } = useSection()
   const navClass = (path: SectionPath) => ({ isActive }: { isActive: boolean }) =>
     `nav-link${isActive || (nested && section === path) ? ' active' : ''}`
-  const theme = settings.theme
-  const nextTheme = THEME_ORDER[(THEME_ORDER.indexOf(theme) + 1) % THEME_ORDER.length]
-  const ThemeIcon = theme === 'dark' ? Moon : theme === 'light' ? Sun : Monitor
   const runningGames = useLibrary().filter((game) => game.running).length
   const browser = useBrowserState()
   const lastFocusCount = useRef(browser.focusCount)
@@ -183,8 +172,17 @@ export function AppShell(): ReactNode {
   if (navType === 'PUSH' || idx > maxIdx) maxIdx = idx
   // Chromium's Navigation API knows the real history; fall back to router indexes.
   const nav = (window as { navigation?: { canGoBack?: boolean; canGoForward?: boolean } }).navigation
-  const canBack = nav?.canGoBack ?? idx > 0
-  const canForward = nav?.canGoForward ?? idx < maxIdx
+  const appBack = nav?.canGoBack ?? idx > 0
+  const appForward = nav?.canGoForward ?? idx < maxIdx
+  // On the Browser page the one pair of arrows moves through the open page's
+  // history first, then through Scout's.
+  const inBrowser = location.pathname === '/browser' && browser.open
+  const pageBack = inBrowser && browser.canGoBack
+  const pageForward = inBrowser && browser.canGoForward
+  const canBack = pageBack || appBack
+  const canForward = pageForward || appForward
+  const goBack = (): void => (pageBack ? void api.browser.navigate('back') : void navigate(-1))
+  const goForward = (): void => (pageForward ? void api.browser.navigate('forward') : void navigate(1))
 
   return (
     <>
@@ -196,10 +194,22 @@ export function AppShell(): ReactNode {
           <span>Scout</span>
         </div>
         <nav className="titlebar-nav" aria-label="History">
-          <button className="icon-btn" onClick={() => navigate(-1)} disabled={!canBack} aria-label="Back">
+          <button
+            className="icon-btn tip-below"
+            onClick={goBack}
+            disabled={!canBack}
+            aria-label={pageBack ? 'Back to the previous web page' : 'Back'}
+            data-tip={pageBack ? 'Back (web page)' : 'Back'}
+          >
             <ArrowLeft size={16} />
           </button>
-          <button className="icon-btn" onClick={() => navigate(1)} disabled={!canForward} aria-label="Forward">
+          <button
+            className="icon-btn tip-below"
+            onClick={goForward}
+            disabled={!canForward}
+            aria-label={pageForward ? 'Forward to the next web page' : 'Forward'}
+            data-tip={pageForward ? 'Forward (web page)' : 'Forward'}
+          >
             <ArrowRight size={16} />
           </button>
         </nav>
@@ -251,15 +261,6 @@ export function AppShell(): ReactNode {
 
         <div className="sidebar-footer">
           <AccountChip />
-          <button
-            className="account-chip theme-chip"
-            onClick={() => void update({ theme: nextTheme })}
-            aria-label={`Theme: ${THEME_LABEL[theme]}. Switch to ${THEME_LABEL[nextTheme]}`}
-            data-tip={`Switch to ${THEME_LABEL[nextTheme]}`}
-          >
-            <ThemeIcon size={16} />
-            <span className="label">Theme: {THEME_LABEL[theme]}</span>
-          </button>
         </div>
       </aside>
 

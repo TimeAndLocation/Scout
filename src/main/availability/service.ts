@@ -7,6 +7,7 @@ import { csrinProvider } from './csrin/provider'
 import { mockProvider } from './mock'
 import type { AvailabilityProvider, GameRef, ProviderContext, ProviderResult, TopicRef } from './provider'
 import { annotateBuilds } from './versionMatch'
+import { recordCheck } from './checkIndex'
 
 /**
  * Orchestrates availability checks: picks the provider, wires progress events
@@ -123,7 +124,9 @@ async function run(
       buildInfo = await pending
       controller.signal.throwIfAborted()
     }
-    return formatResult(result, buildInfo)
+    const final = formatResult(result, buildInfo)
+    recordCheck(final, appId)
+    return final
   } catch (err) {
     const e = err instanceof AppError ? err : new AppError('UNKNOWN', (err as Error).message)
     if (e.code === 'CANCELLED' || controller.signal.aborted) throw new AppError('CANCELLED', 'Check cancelled')

@@ -74,11 +74,12 @@ function useTick(active: boolean): void {
   }, [active])
 }
 
-/** The last column: percent while a download is open, when it ended otherwise. */
+/** The last column: percent while a download runs, when it paused or ended otherwise. */
 function whenText(entry: DownloadEntry, progress: number | undefined): string {
   if (entry.retry) return `Retry in ${Math.max(0, Math.ceil((entry.retry.at - Date.now()) / 1000))} s`
   if (entry.status === 'extracting') return `${entry.extractPercent ?? 0}%`
-  if ((entry.status === 'paused' || entry.status === 'downloading') && progress !== undefined) return `${Math.floor(progress * 100)}%`
+  if (entry.status === 'downloading' && progress !== undefined) return `${Math.floor(progress * 100)}%`
+  if (entry.status === 'paused') return formatRelative(entry.pausedAt ?? entry.createdAt) ?? ''
   return formatRelative(entry.finishedAt ?? entry.createdAt) ?? ''
 }
 
@@ -143,6 +144,7 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
           <span className="dl-meta">
             <span title={entry.version}>{entry.version}</span>
             {part && <span className="num">{part}</span>}
+            {entry.status === 'paused' && progress !== undefined && <span className="num">{Math.floor(progress * 100)}% done</span>}
             {entry.status === 'downloading' && entry.speed > 0 && <span className="num">{formatBytes(entry.speed)}/s</span>}
             {eta && <span className="num">{eta}</span>}
             {active && entry.stage && <span>{entry.stage}</span>}
@@ -154,7 +156,7 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
           {entry.notice && entry.status === 'finished' && !entry.folder && <span className="badge warning" title={entry.notice}>Not extracted</span>}
         </span>
         <span className={`dl-size num${size.muted ? ' muted' : ''}`}>{size.text}</span>
-        <span className="dl-when num">{whenText(entry, progress)}</span>
+        <span className="dl-when num" title={entry.status === 'paused' ? 'Paused' : undefined}>{whenText(entry, progress)}</span>
         <span className="dl-actions" onClick={(event) => event.stopPropagation()}>
           {busy && <Spinner />}
           {entry.status === 'downloading' && (
@@ -311,6 +313,8 @@ export function DownloadsPage(): ReactNode {
   const attention = entries.filter((entry) => entry.status === 'failed')
   const history = entries.filter((entry) => !isUnfinished(entry) && entry.status !== 'failed')
   const [clearing, setClearing] = useState(false)
+  // What is left to fetch across open downloads with a known size.
+  const remaining = active.reduce((sum, entry) => sum + (entry.total ? Math.max(0, entry.total - entry.received) : 0), 0)
 
   async function clearFinished(): Promise<void> {
     setClearing(true)
@@ -327,6 +331,7 @@ export function DownloadsPage(): ReactNode {
         <h1 className="page-title">Downloads</h1>
         {entries.length > 0 && (
           <div className="page-header-end">
+            {remaining > 0 && <span className="dl-remaining num">{formatBytes(remaining)} to go</span>}
             <span className="page-sub num">
               {[active.length && `${active.length} active`, attention.length && `${attention.length} failed`, history.length && `${history.length} finished`].filter(Boolean).join(', ')}
             </span>

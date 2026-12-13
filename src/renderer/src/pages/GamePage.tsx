@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { useLocation, useParams, useSearchParams } from 'react-router'
+import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, ChevronRight, ExternalLink } from 'lucide-react'
+import { ChevronRight, ExternalLink } from 'lucide-react'
 import { DEFAULT_SCAN_DEPTH, type ForumTopic, type GameDetails, type GameSummary, type ScanDepth } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { decodeEntities, formatNumber, reviewBand } from '@renderer/lib/format'
@@ -12,7 +12,7 @@ import { AvailabilityPanel, CheckAvailabilityButton, scanDepthToMaxPages } from 
 import { ReviewsDrawer } from '@renderer/components/ReviewsDrawer'
 import { ScreenshotGallery } from '@renderer/components/ScreenshotGallery'
 import { SteamHtml } from '@renderer/components/SteamHtml'
-import { StatePanel } from '@renderer/components/ui'
+import { SteamErrorState } from '@renderer/components/ui'
 
 function platformList(p: GameDetails['platforms']): string {
   return [p.windows && 'Windows', p.mac && 'macOS', p.linux && 'Linux'].filter(Boolean).join(', ')
@@ -146,7 +146,7 @@ export function GamePage(): ReactNode {
   const closeReviews = useCallback(() => window.history.back(), [])
   const d = details.data
   const name = d?.name ?? summary?.name ?? ''
-  useSetCrumb(name)
+  useSetCrumb(name || (details.isError ? 'Unavailable' : ''))
 
   const runGame = (depth: ScanDepth = scanDepth): void => {
     setScanDepth(depth)
@@ -156,20 +156,19 @@ export function GamePage(): ReactNode {
     void check.run((id) => api.availability.checkTopic(id, { url: t.url, title: t.title, appId, maxPages: scanDepthToMaxPages(scanDepth) }))
 
   if (details.isError) {
-    const err = errorInfo(details.error)
     return (
       <div className="page">
-        <StatePanel
-          icon={<AlertTriangle size={32} />}
-          title={err.code === 'NOT_FOUND' ? 'Store page unavailable' : "Couldn't load this game"}
-          actions={
-            <button className="btn" onClick={() => void details.refetch()}>
-              Try again
-            </button>
+        <SteamErrorState
+          error={errorInfo(details.error)}
+          onRetry={() => void details.refetch()}
+          retrying={details.isFetching}
+          notFoundTitle="Steam has no store page for this game"
+          extra={
+            <Link className="btn" to="/">
+              Back to Store
+            </Link>
           }
-        >
-          {err.message}
-        </StatePanel>
+        />
       </div>
     )
   }
@@ -219,7 +218,7 @@ export function GamePage(): ReactNode {
             depth={scanDepth}
             onCheck={runGame}
           />
-          <button className="btn lg ghost" onClick={() => void api.openExternal(`https://store.steampowered.com/app/${appId}/`)}>
+          <button className="btn lg outline" onClick={() => void api.openExternal(`https://store.steampowered.com/app/${appId}/`)}>
             Steam page
             <ExternalLink size={14} />
           </button>

@@ -66,7 +66,7 @@ function TopicDetail({ topic }: { topic: ForumTopic }): ReactNode {
             depth={scanDepth}
             onCheck={run}
           />
-          <button className="btn ghost" onClick={() => void api.openExternal(topic.url)}>
+          <button className="btn outline" onClick={() => void api.openExternal(topic.url)}>
             Open on cs.rin.ru
             <ExternalLink size={13} />
           </button>
@@ -105,7 +105,9 @@ function TopicDetail({ topic }: { topic: ForumTopic }): ReactNode {
       {check.state.status === 'idle' && (
         <section className="topic-preview" aria-label="Builds">
           <div className="topic-preview-head" aria-hidden>
+            <span />
             <span>Version</span>
+            <span>Status</span>
             <span>Type</span>
             <span>Size</span>
             <span>Updated</span>

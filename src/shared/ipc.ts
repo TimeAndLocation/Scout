@@ -2,6 +2,7 @@ import type {
   AuthStatus,
   AvailabilityProgress,
   AvailabilityResult,
+  AvailabilitySummary,
   BrowsePage,
   BrowseQuery,
   BrowserBounds,
@@ -9,12 +10,14 @@ import type {
   DownloadRequest,
   EmulatorRelease,
   EmulatorStatus,
+  FolderSize,
   ForumTopic,
   GameDetails,
   GameExecutable,
   GameNewsPage,
   InAppBrowserState,
   LibraryGame,
+  ReviewFilter,
   ReviewSort,
   ReviewsPage,
   Settings,
@@ -37,6 +40,7 @@ export const IPC = {
   availabilitySearchForums: 'availability:search-forums',
   availabilityCancel: 'availability:cancel',
   availabilityProgress: 'availability:progress',
+  availabilityCached: 'availability:cached',
 
   authStatus: 'auth:status',
   authOpenLogin: 'auth:open-login',
@@ -81,6 +85,7 @@ export const IPC = {
   libraryBrowseExecutable: 'library:browse-executable',
   libraryAddFolder: 'library:add-folder',
   libraryRefresh: 'library:refresh',
+  librarySize: 'library:size',
 
   torrentClients: 'torrent:clients',
   torrentOpen: 'torrent:open',
@@ -122,7 +127,7 @@ export interface AppApi {
     details(appId: number): Promise<GameDetails>
     tags(): Promise<SteamTag[]>
     buildInfo(appId: number): Promise<SteamBuildInfo>
-    reviews(appId: number, sort: ReviewSort, cursor?: string | null): Promise<ReviewsPage>
+    reviews(appId: number, sort: ReviewSort, cursor?: string | null, filter?: ReviewFilter): Promise<ReviewsPage>
     /** Announcements and updates, as the Steam library lists them. */
     news(appId: number, offset?: number): Promise<GameNewsPage>
   }
@@ -133,6 +138,8 @@ export interface AppApi {
     cancel(requestId: string): Promise<void>
     /** Subscribe to progress events. Returns an unsubscribe function. */
     onProgress(listener: (progress: AvailabilityProgress) => void): () => void
+    /** The last finished check per Steam app for the active provider. Reads a local file only. */
+    cached(): Promise<Record<number, AvailabilitySummary>>
   }
   auth: {
     status(refresh?: boolean): Promise<AuthStatus>
@@ -198,6 +205,8 @@ export interface AppApi {
     addFolder(): Promise<LibraryGame | undefined>
     /** Fetches artwork for every game again. */
     refresh(): Promise<LibraryGame[]>
+    /** Disk space the game folder takes. Cached for a day. */
+    size(id: string): Promise<FolderSize>
     /** Subscribe to library changes. Returns an unsubscribe function. */
     onChanged(listener: (games: LibraryGame[]) => void): () => void
   }

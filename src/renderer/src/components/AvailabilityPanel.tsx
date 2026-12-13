@@ -584,13 +584,13 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
             )}
             {done && <span>Checked {formatRelative(result.checkedAt)}</span>}
             {result.topic && (
-              <button className="btn ghost sm" onClick={openExternal(result.topic.url)} title={result.topic.title}>
+              <button className="btn outline sm" onClick={openExternal(result.topic.url)} title={result.topic.title}>
                 Open topic
                 <ExternalLink size={12} />
               </button>
             )}
             {done && (
-              <button className="icon-btn" onClick={onRun} aria-label="Check again" data-tip="Check again">
+              <button className="icon-btn framed" onClick={onRun} aria-label="Check again" data-tip="Check again">
                 <RotateCw size={14} />
               </button>
             )}

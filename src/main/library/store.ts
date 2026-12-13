@@ -5,8 +5,9 @@ import { lstat, readdir, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { rankExecutables, sameTitle } from '@shared/library'
 import { IPC } from '@shared/ipc'
-import type { DownloadEntry, GameExecutable, LibraryGame } from '@shared/types'
+import type { DownloadEntry, FolderSize, GameExecutable, LibraryGame } from '@shared/types'
 import { findAppId, libraryArt } from '../services/steam/library'
+import { FolderSizeCache } from './folderSize'
 
 // The game library: every finished download with an extracted folder, plus
 // folders the user adds. Picks the executable to launch, starts and stops the
@@ -29,6 +30,16 @@ const running = new Map<string, { child: ChildProcess; startedAt: number }>()
 let broadcastTimer: NodeJS.Timeout | undefined
 
 const storePath = (): string => join(app.getPath('userData'), 'library.json')
+
+let sizeCache: FolderSizeCache | undefined
+const sizes = (): FolderSizeCache => (sizeCache ??= new FolderSizeCache(join(app.getPath('userData'), 'library-sizes.json')))
+
+/** Disk space the game folder takes, measured at most once a day. */
+export async function gameFolderSize(id: string): Promise<FolderSize> {
+  const game = find(id)
+  if (!existsSync(game.folder)) throw new Error('The game folder was moved or deleted.')
+  return sizes().get(game.folder)
+}
 
 /** Fields that are worked out live and never saved. */
 function stored(game: LibraryGame): LibraryGame {
@@ -307,6 +318,7 @@ export async function removeGame(id: string, deleteFiles: boolean): Promise<void
     await shell.trashItem(game.folder)
   }
   games = games.filter((item) => item !== game)
+  sizes().forget(game.folder)
   changed()
 }
 

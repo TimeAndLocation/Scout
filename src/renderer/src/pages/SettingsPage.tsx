@@ -398,7 +398,7 @@ export function SettingsPage(): ReactNode {
               checked={settings.useMockAvailability}
               onChange={(useMockAvailability) => {
                 clearAvailabilityCache()
-                void update({ useMockAvailability })
+                void update({ useMockAvailability }).then(() => qc.invalidateQueries({ queryKey: ['availability-index'] }))
                 void qc.invalidateQueries({ queryKey: ['forums'] })
               }}
             />
