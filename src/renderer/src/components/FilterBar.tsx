@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Check, ChevronDown, X } from 'lucide-react'
+import { Check, ChevronDown } from 'lucide-react'
 import type { BrowseQuery, SortOption, SteamTag } from '@shared/types'
 import { api } from '@renderer/lib/api'
-import { SORT_LABELS, hasFilters } from '@renderer/lib/browseParams'
+import { SORT_LABELS } from '@renderer/lib/browseParams'
 
 /** Tags shown as one-click chips. Everything else lives in the tag picker. */
 const QUICK_TAGS = [19, 21, 122, 9, 599, 492, 1662, 1695, 3859, 1667, 701, 3810]
@@ -47,12 +47,12 @@ function TagPicker({ selected, onToggle }: { selected: number[]; onToggle(id: nu
   return (
     <div className="popover-anchor" ref={ref}>
       <button className="chip" aria-expanded={open} aria-pressed={extra > 0} onClick={() => setOpen((o) => !o)}>
-        More tags
+        All tags
         {extra > 0 && <span className="chip-count num">{extra}</span>}
         <ChevronDown size={14} />
       </button>
       {open && (
-        <div className="popover" role="dialog" aria-label="Choose tags">
+        <div className="popover tag-popover" role="dialog" aria-label="Choose tags">
           <input
             className="input"
             autoFocus
@@ -78,47 +78,13 @@ function TagPicker({ selected, onToggle }: { selected: number[]; onToggle(id: nu
   )
 }
 
-interface FilterBarProps {
-  query: BrowseQuery
-  onChange(patch: Partial<BrowseQuery>): void
-}
-
-export function FilterBar({ query, onChange }: FilterBarProps): ReactNode {
-  const tags = useTags()
-  const tagName = useMemo(() => new Map(tags.map((t) => [t.id, t.name])), [tags])
-
-  const toggleTag = (id: number): void => {
-    const next = query.tagIds.includes(id) ? query.tagIds.filter((t) => t !== id) : [...query.tagIds, id]
-    onChange({ tagIds: next })
-  }
-
+/** Sort dropdown, sits next to the search field. */
+export function SortSelect({ query, onChange }: { query: BrowseQuery; onChange(patch: Partial<BrowseQuery>): void }): ReactNode {
   const sortOptions = (Object.keys(SORT_LABELS) as SortOption[]).filter((s) => s !== 'relevance' || query.term)
-
   return (
-    <div className="filter-row">
-      {QUICK_TAGS.map((id) =>
-        tagName.has(id) ? (
-          <button key={id} className="chip" aria-pressed={query.tagIds.includes(id)} onClick={() => toggleTag(id)}>
-            {tagName.get(id)}
-          </button>
-        ) : null
-      )}
-      <TagPicker selected={query.tagIds} onToggle={toggleTag} />
-
-      {hasFilters(query) && (
-        <button className="btn ghost sm" onClick={() => onChange({ tagIds: [] })}>
-          <X size={13} />
-          Clear tags
-        </button>
-      )}
-
-      <span className="spacer" />
-
-      <label className="page-sub" htmlFor="sort">
-        Sort
-      </label>
+    <label className="sort-field">
+      <span>Sort</span>
       <select
-        id="sort"
         className="select"
         value={query.sort}
         onChange={(e) => onChange({ sort: e.target.value as SortOption })}
@@ -129,6 +95,68 @@ export function FilterBar({ query, onChange }: FilterBarProps): ReactNode {
           </option>
         ))}
       </select>
+    </label>
+  )
+}
+
+interface TagRowProps {
+  query: BrowseQuery
+  onChange(patch: Partial<BrowseQuery>): void
+  adult: boolean
+  onAdultChange(next: boolean): void
+}
+
+/** One line of genre chips that scrolls sideways, with the tag picker and adult toggle pinned right. */
+export function TagRow({ query, onChange, adult, onAdultChange }: TagRowProps): ReactNode {
+  const tags = useTags()
+  const tagName = useMemo(() => new Map(tags.map((t) => [t.id, t.name])), [tags])
+  const scrollRef = useRef<HTMLDivElement>(null)
+
+  const toggleTag = (id: number): void => {
+    const next = query.tagIds.includes(id) ? query.tagIds.filter((t) => t !== id) : [...query.tagIds, id]
+    onChange({ tagIds: next })
+  }
+
+  // Tags picked from the full list show up front so they stay visible.
+  const chips = [...query.tagIds.filter((id) => !QUICK_TAGS.includes(id)), ...QUICK_TAGS].filter((id) => tagName.has(id))
+
+  // Let a normal mouse wheel scroll the chip strip sideways.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent): void => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX) || el.scrollWidth <= el.clientWidth) return
+      e.preventDefault()
+      el.scrollLeft += e.deltaY
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
+  return (
+    <div className="tag-row">
+      <div className="tag-scroll" ref={scrollRef}>
+        {chips.map((id) => (
+          <button key={id} className="chip" aria-pressed={query.tagIds.includes(id)} onClick={() => toggleTag(id)}>
+            {tagName.get(id)}
+          </button>
+        ))}
+      </div>
+      <div className="tag-row-end">
+        <TagPicker selected={query.tagIds} onToggle={toggleTag} />
+        <span className="row-divider" />
+        <button
+          type="button"
+          role="switch"
+          aria-checked={adult}
+          className="inline-toggle"
+          onClick={() => onAdultChange(!adult)}
+          title="Include games Steam marks as adult only or with frequent nudity or sexual content"
+        >
+          <span className="switch" aria-hidden />
+          Adult content
+        </button>
+      </div>
     </div>
   )
 }

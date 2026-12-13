@@ -55,7 +55,6 @@ export async function browse(query: BrowseQuery, start: number): Promise<BrowseP
     count: String(PAGE_SIZE),
     infinite: '1',
     category1: '998', // games only
-    ndl: '1',
     cc: region(),
     l: 'english'
   })
@@ -65,6 +64,8 @@ export async function browse(query: BrowseQuery, start: number): Promise<BrowseP
   const sort = !term && query.sort === 'relevance' ? 'top-sellers' : query.sort
   for (const [k, v] of Object.entries(SORT_PARAMS[sort])) params.set(k, v)
   if (query.tagIds.length) params.set('tags', query.tagIds.join(','))
+  // Signed-out Steam search hides adult content unless told to ignore preferences.
+  if (getSettings().showAdultContent) params.set('ignore_preferences', '1')
 
   const url = `${STORE}/search/results/?${params}`
   return browseCache.wrap(url, async () => {

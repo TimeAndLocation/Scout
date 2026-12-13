@@ -12,6 +12,11 @@ export interface Settings {
   /** Steam store country code, controls which games are listed. */
   region: string
   /**
+   * Steam hides games tagged "Adult Only Sexual Content" or "Frequent Nudity
+   * or Sexual Content" from signed-out visitors. True lifts that filter.
+   */
+  showAdultContent: boolean
+  /**
    * When true the availability checker returns generated sample data instead of
    * hitting cs.rin.ru. Flip the default to false once the real provider ships.
    */
@@ -21,6 +26,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   region: 'us',
+  showAdultContent: false,
   useMockAvailability: true
 }
 

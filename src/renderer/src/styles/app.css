@@ -683,30 +683,128 @@ a.badge:hover {
   margin-bottom: 22px;
 }
 
-.browse-toolbar .search-field {
-  max-width: 640px;
-}
-
-.filter-row {
+.toolbar-top {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 12px;
 }
 
-.filter-row .spacer {
+.toolbar-top .search-field {
   flex: 1;
+  max-width: 720px;
 }
+
+.sort-field {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
+.sort-field .select {
+  height: 42px;
+  min-width: 168px;
+  padding-left: 12px;
+  font-size: var(--text-md);
+  color: var(--text);
+}
+
+.tag-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.tag-scroll {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-right: 48px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent);
+}
+
+.tag-scroll .chip {
+  flex: none;
+}
+
+.tag-row-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.row-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+}
+
+.inline-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.inline-toggle:hover {
+  color: var(--text);
+}
+
+.inline-toggle .switch {
+  width: 30px;
+  height: 18px;
+  pointer-events: none;
+}
+
+.inline-toggle .switch::after {
+  width: 14px;
+  height: 14px;
+}
+
+.inline-toggle[aria-checked='true'] .switch {
+  background: var(--accent);
+}
+
+.inline-toggle[aria-checked='true'] .switch::after {
+  transform: translateX(12px);
+  background: var(--accent-ink);
+}
+
+.tag-popover {
+  left: auto;
+  right: 0;
+}
+
+
 
 
 .result-meta {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
+  min-height: 28px;
   color: var(--text-3);
   font-size: var(--text-sm);
   margin-bottom: 14px;
+}
+
+.result-meta .spinner {
+  margin-left: auto;
 }
 
 .popover-anchor {
@@ -736,9 +834,10 @@ a.badge:hover {
 }
 
 .popover .input {
+  flex: none;
   margin: 8px;
   width: auto;
-  height: 32px;
+  height: 34px;
 }
 
 .popover-list {

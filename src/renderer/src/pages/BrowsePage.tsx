@@ -7,7 +7,7 @@ import { api, errorInfo } from '@renderer/lib/api'
 import { hasFilters, parseBrowse, toParams } from '@renderer/lib/browseParams'
 import { formatNumber } from '@renderer/lib/format'
 import { useSettings } from '@renderer/lib/settings'
-import { FilterBar } from '@renderer/components/FilterBar'
+import { SortSelect, TagRow } from '@renderer/components/FilterBar'
 import { GameCard, GameCardSkeleton } from '@renderer/components/GameCard'
 import { Spinner, StatePanel } from '@renderer/components/ui'
 
@@ -20,7 +20,7 @@ function defaultSort(term: string): BrowseQuery['sort'] {
 export function BrowsePage(): ReactNode {
   const [params, setParams] = useSearchParams()
   const query = useMemo(() => parseBrowse(params), [params])
-  const { settings } = useSettings()
+  const { settings, update: updateSettings } = useSettings()
   const [term, setTerm] = useState(query.term)
   const inputRef = useRef<HTMLInputElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
@@ -61,7 +61,7 @@ export function BrowsePage(): ReactNode {
   }, [])
 
   const results = useInfiniteQuery({
-    queryKey: ['browse', query, settings.region],
+    queryKey: ['browse', query, settings.region, settings.showAdultContent],
     queryFn: ({ pageParam }) => api.steam.browse(query, pageParam),
     initialPageParam: 0,
     getNextPageParam: (last) => last.nextStart ?? undefined,
@@ -165,32 +165,40 @@ export function BrowsePage(): ReactNode {
   return (
     <div className="page">
       <div className="browse-toolbar">
-        <div className="search-field">
-          <Search size={18} />
-          <input
-            ref={inputRef}
-            className="input"
-            type="search"
-            placeholder="Search Steam games"
-            aria-label="Search Steam games"
-            value={term}
-            onChange={(e) => setTerm(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') update({ term: term.trim() })
-              if (e.key === 'Escape' && term) setTerm('')
-            }}
-          />
-          {term ? (
-            <button className="icon-btn clear" aria-label="Clear search" onClick={() => setTerm('')}>
-              <X size={15} />
-            </button>
-          ) : (
-            <span className="kbd" aria-hidden>
-              /
-            </span>
-          )}
+        <div className="toolbar-top">
+          <div className="search-field">
+            <Search size={18} />
+            <input
+              ref={inputRef}
+              className="input"
+              type="search"
+              placeholder="Search Steam games"
+              aria-label="Search Steam games"
+              value={term}
+              onChange={(e) => setTerm(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') update({ term: term.trim() })
+                if (e.key === 'Escape' && term) setTerm('')
+              }}
+            />
+            {term ? (
+              <button className="icon-btn clear" aria-label="Clear search" onClick={() => setTerm('')}>
+                <X size={15} />
+              </button>
+            ) : (
+              <span className="kbd" aria-hidden>
+                /
+              </span>
+            )}
+          </div>
+          <SortSelect query={query} onChange={(patch) => update(patch)} />
         </div>
-        <FilterBar query={query} onChange={(patch) => update(patch)} />
+        <TagRow
+          query={query}
+          onChange={(patch) => update(patch)}
+          adult={settings.showAdultContent}
+          onAdultChange={(showAdultContent) => void updateSettings({ showAdultContent })}
+        />
       </div>
 
       <div className="result-meta">
@@ -201,6 +209,12 @@ export function BrowsePage(): ReactNode {
               : `${formatNumber(total)} games`
             : ' '}
         </span>
+        {hasFilters(query) && (
+          <button className="btn ghost sm" onClick={() => update({ tagIds: [] })}>
+            <X size={13} />
+            Clear tags
+          </button>
+        )}
         {results.isFetching && !results.isPending && !isFetchingNextPage && <Spinner label="Refreshing" />}
       </div>
 
