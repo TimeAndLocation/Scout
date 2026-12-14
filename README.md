@@ -9,6 +9,9 @@
 > **Status: Pre-1.0 (`v0.9.0`)**  
 > Scout is feature-complete for day-to-day Windows use, but not quite 1.0 yet. Expect occasional edge cases with non-standard forum posts or file-host changes, unsigned Windows binaries (SmartScreen warning on first run), and the default Electron icon until 1.0 lands.
 
+> [!WARNING]
+> This client IS coded entirely with AI. If you try to avoid vibecoded software when you can, then don't use this app.
+
 ![Scout Store view](docs/screenshots/store.png)
 
 ---
