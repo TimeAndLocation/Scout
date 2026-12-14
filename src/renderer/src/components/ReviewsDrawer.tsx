@@ -207,7 +207,7 @@ export function ReviewsDrawer({ appId, name, summary, onClose }: ReviewsDrawerPr
             <h2>Reviews</h2>
             <p>{name}</p>
           </div>
-          <button className="icon-btn framed tip-below" onClick={onClose} aria-label="Close reviews" data-tip="Close">
+          <button className="icon-btn framed" onClick={onClose} aria-label="Close reviews" data-tip="Close">
             <X size={18} />
           </button>
         </header>

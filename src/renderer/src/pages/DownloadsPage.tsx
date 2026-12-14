@@ -336,7 +336,10 @@ export function DownloadsPage(): ReactNode {
   const history = entries.filter((entry) => !isUnfinished(entry) && entry.status !== 'failed')
   const [clearing, setClearing] = useState(false)
   // What is left to fetch across open downloads with a known size.
-  const remaining = active.reduce((sum, entry) => sum + (entry.total ? Math.max(0, entry.total - entry.received) : 0), 0)
+  const left = (list: DownloadEntry[]): number => list.reduce((sum, entry) => sum + (entry.total ? Math.max(0, entry.total - entry.received) : 0), 0)
+  const remaining = left(active)
+  // Failed downloads are not counted as "to go", so their size is named beside it.
+  const stalled = left(attention)
 
   async function clearFinished(): Promise<void> {
     setClearing(true)
@@ -353,7 +356,12 @@ export function DownloadsPage(): ReactNode {
         <h1 className="page-title">Downloads</h1>
         {entries.length > 0 && (
           <div className="page-header-end">
-            {remaining > 0 && <span className="dl-remaining num">{formatBytes(remaining)} to go</span>}
+            {(remaining > 0 || stalled > 0) && (
+              <span className="dl-remaining num">
+                {remaining > 0 && `${formatBytes(remaining)} to go`}
+                {stalled > 0 && <span className="dl-remaining-failed">{remaining > 0 ? ', ' : ''}{formatBytes(stalled)} failed</span>}
+              </span>
+            )}
             <span className="page-sub num">
               {[active.length && `${active.length} active`, attention.length && `${attention.length} failed`, history.length && `${history.length} finished`].filter(Boolean).join(', ')}
             </span>

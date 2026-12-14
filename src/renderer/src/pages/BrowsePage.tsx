@@ -7,7 +7,7 @@ import { api, errorInfo } from '@renderer/lib/api'
 import { hasFilters, parseBrowse, toParams } from '@renderer/lib/browseParams'
 import { formatNumber } from '@renderer/lib/format'
 import { useSettings } from '@renderer/lib/settings'
-import { SortSelect, TagRow } from '@renderer/components/FilterBar'
+import { SortSelect, TagRow, useTags } from '@renderer/components/FilterBar'
 import { GameCard, GameCardSkeleton } from '@renderer/components/GameCard'
 import { Spinner, StatePanel, SteamErrorState } from '@renderer/components/ui'
 
@@ -95,6 +95,11 @@ export function BrowsePage(): ReactNode {
   }, [results.data])
 
   const total = results.data?.pages[0]?.total
+  // The count names what narrows it: "104 results for "Hades" in Action".
+  const tags = useTags()
+  const tagNames = query.tagIds.map((id) => tags.find((tag) => tag.id === id)?.name).filter((name): name is string => !!name)
+  const tagScope =
+    tagNames.length === 0 ? '' : tagNames.length <= 2 ? ` in ${tagNames.join(' and ')}` : ` in ${tagNames.length} tags`
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = results
 
   useEffect(() => {
@@ -131,13 +136,27 @@ export function BrowsePage(): ReactNode {
         actions={
           hasFilters(query) || query.term ? (
             <>
-              {hasFilters(query) && (
-                <button className="btn" onClick={() => update({ tagIds: [] })}>
-                  Clear tags
+              {query.term && (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setTerm('')
+                    update({ term: '' })
+                    inputRef.current?.focus()
+                  }}
+                >
+                  <X size={14} />
+                  Clear search
                 </button>
               )}
-              {/* Steam may not list it, but cs.rin.ru might. */}
-              {query.term && !hasFilters(query) && (
+              {hasFilters(query) && (
+                <button className="btn" onClick={() => update({ tagIds: [] })}>
+                  <X size={14} />
+                  Clear filters
+                </button>
+              )}
+              {/* Steam may not list it, but cs.rin.ru might. Forum search opens with the term filled in. */}
+              {query.term && (
                 <Link className="btn" to={`/forums?${new URLSearchParams({ q: query.term })}`}>
                   <MessagesSquare size={14} />
                   Search forums
@@ -183,8 +202,8 @@ export function BrowsePage(): ReactNode {
           <span className="page-sub num">
           {total !== undefined
             ? query.term
-              ? `${formatNumber(total)} results for "${query.term}"`
-              : `${formatNumber(total)} games`
+              ? `${formatNumber(total)} ${total === 1 ? 'result' : 'results'} for "${query.term}"${tagScope}`
+              : `${formatNumber(total)} ${total === 1 ? 'game' : 'games'}${tagScope}`
             : ' '}
           </span>
         </div>

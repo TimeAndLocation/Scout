@@ -61,7 +61,7 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
           }}
         />
         {failed && <span className="art-fallback">{game.name}</span>}
-        {/* One overlay group, bottom left: what Scout knows at rest, the genre tags on hover. */}
+        {/* One overlay group, bottom left: what Scout knows at rest, the genre tags on hover. Ownership stays on hover. */}
         {(owned || found || tagNames.length > 0) && (
           <span className={`tile-overlay${tagNames.length ? ' has-tags' : ''}`} aria-hidden>
             {(owned || found) && (
@@ -72,6 +72,7 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
             )}
             {tagNames.length > 0 && (
               <span className="tile-tag-row">
+                {owned && <span className="tile-flag">In library</span>}
                 {tagNames.map((name) => (
                   <span key={name}>{name}</span>
                 ))}

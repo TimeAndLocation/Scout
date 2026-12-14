@@ -19,20 +19,38 @@ const tidySummary = (text: string): string => {
   return /(\.{3,}|…)$/.test(clean) ? `${clean.replace(/[.…\s]+$/, '')}…` : clean
 }
 
-function NewsCard({ item, onOpen, eager = false }: { item: GameNewsItem; onOpen(): void; eager?: boolean }): ReactNode {
+function NewsCard({
+  item,
+  fallback,
+  onOpen,
+  eager = false
+}: {
+  item: GameNewsItem
+  /** The game's header art, shown dimmed when a post has no image, so every row keeps the same text edge. */
+  fallback?: string
+  onOpen(): void
+  eager?: boolean
+}): ReactNode {
   const [broken, setBroken] = useState(false)
+  const [fallbackBroken, setFallbackBroken] = useState(false)
   const [loaded, setLoaded] = useState(false)
+  const own = item.image && !broken ? item.image : undefined
+  const src = own ?? (fallback && !fallbackBroken ? fallback : undefined)
   return (
-    <button className={`news-card${item.image && !broken ? '' : ' no-image'}`} onClick={onOpen}>
-      {item.image && !broken && (
+    <button className={`news-card${src ? '' : ' no-image'}`} onClick={onOpen}>
+      {src && (
         <img
-          src={item.image}
+          key={src}
+          src={src}
           alt=""
+          className={own ? undefined : 'news-fallback'}
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
-          onError={() => setBroken(true)}
+          onError={() => (own ? setBroken(true) : setFallbackBroken(true))}
           data-loaded={loaded}
-          onLoad={(event) => (event.currentTarget.naturalWidth < 16 ? setBroken(true) : setLoaded(true))}
+          onLoad={(event) =>
+            event.currentTarget.naturalWidth < 16 ? (own ? setBroken(true) : setFallbackBroken(true)) : setLoaded(true)
+          }
         />
       )}
       <span className="news-text">
@@ -145,7 +163,13 @@ export function GameNews({ appId }: { appId: number }): ReactNode {
         <>
           <div className="news-list">
             {items.map((item, index) => (
-              <NewsCard key={item.id} item={item} eager={index < 3} onOpen={() => setOpen(item)} />
+              <NewsCard
+                key={item.id}
+                item={item}
+                fallback={`https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/${appId}/header.jpg`}
+                eager={index < 3}
+                onOpen={() => setOpen(item)}
+              />
             ))}
           </div>
           {query.hasNextPage && (

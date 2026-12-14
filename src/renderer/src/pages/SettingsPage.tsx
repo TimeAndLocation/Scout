@@ -365,7 +365,7 @@ export function SettingsPage(): ReactNode {
         <div className="setting">
           <div className="label">
             <strong>Theme</strong>
-            <p>System follows your Windows setting.</p>
+            <p>{settings.theme === 'system' ? 'Following your Windows setting.' : 'Dark, light, or follow your Windows setting.'}</p>
           </div>
           <div className="control">
             <Segmented<ThemePreference>

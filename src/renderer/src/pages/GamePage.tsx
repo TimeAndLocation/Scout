@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronRight, ExternalLink, MessagesSquare } from 'lucide-react'
+import { ChevronDown, ChevronRight, ExternalLink, MessagesSquare } from 'lucide-react'
 import { DEFAULT_SCAN_DEPTH, type ForumTopic, type GameDetails, type GameSummary, type ScanDepth } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { decodeEntities, formatNumber, reviewBand } from '@renderer/lib/format'
@@ -79,6 +79,7 @@ function FeatureList({ items }: { items: string[] }): ReactNode {
       {items.length > 5 && (
         <button className="btn ghost sm flush feature-more" aria-expanded={all} onClick={() => setAll((v) => !v)}>
           {all ? 'Show fewer' : `Show all ${items.length}`}
+          <ChevronDown size={14} className="feature-more-chevron" aria-hidden />
         </button>
       )}
     </>
@@ -168,7 +169,7 @@ export function GamePage(): ReactNode {
         detail={summary?.name ? `${summary.name}, app ID ${appId}` : `App ID ${appId}`}
         fallback={{ to: '/', label: 'Back to Store' }}
         extra={
-          <Link className="btn ghost" to={`/forums?${new URLSearchParams({ q: forumQuery })}`}>
+          <Link className="btn" to={`/forums?${new URLSearchParams({ q: forumQuery })}`}>
             <MessagesSquare size={14} />
             Search forums
           </Link>

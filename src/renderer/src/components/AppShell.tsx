@@ -195,7 +195,7 @@ export function AppShell(): ReactNode {
         </div>
         <nav className="titlebar-nav" aria-label="History">
           <button
-            className="icon-btn tip-below"
+            className="icon-btn"
             onClick={goBack}
             disabled={!canBack}
             aria-label={pageBack ? 'Back to the previous web page' : 'Back'}
@@ -204,7 +204,7 @@ export function AppShell(): ReactNode {
             <ArrowLeft size={16} />
           </button>
           <button
-            className="icon-btn tip-below"
+            className="icon-btn"
             onClick={goForward}
             disabled={!canForward}
             aria-label={pageForward ? 'Forward to the next web page' : 'Forward'}

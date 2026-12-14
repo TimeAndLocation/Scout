@@ -90,12 +90,12 @@ export function ScreenshotGallery({ shots }: { shots: Screenshot[] }): ReactNode
           ))}
         </div>
         {!edges.start && (
-          <button className="gallery-arrow prev" aria-label="Earlier screenshots" data-tip="Earlier screenshots" onClick={() => page(-1)}>
+          <button className="gallery-arrow prev tip-start" aria-label="Earlier screenshots" data-tip="Earlier screenshots" onClick={() => page(-1)}>
             <ChevronLeft size={18} />
           </button>
         )}
         {!edges.end && (
-          <button className="gallery-arrow next" aria-label="More screenshots" data-tip="More screenshots" onClick={() => page(1)}>
+          <button className="gallery-arrow next tip-end" aria-label="More screenshots" data-tip="More screenshots" onClick={() => page(1)}>
             <ChevronRight size={18} />
           </button>
         )}

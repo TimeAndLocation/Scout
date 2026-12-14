@@ -199,13 +199,14 @@ export function BrowserPage(): ReactNode {
             <h1 className="page-title">Browser</h1>
             <button className="btn" onClick={() => navigate('/downloads')}>
               <Download size={15} />
-              View Downloads
+              View downloads
             </button>
           </header>
           <p className="browser-idle-lede">
             File hosts that need a web page open here instead of in your system browser. Click the download on the page and Scout tracks,
             extracts and adds it to your library.
           </p>
+          <p className="browser-idle-hosts">Works with mega.nz, 1fichier, MediaFire, Google Drive and most other file hosts.</p>
           {recent.length > 0 ? (
             <RecentPages entries={recent} />
           ) : (
@@ -243,7 +244,7 @@ export function BrowserPage(): ReactNode {
         {/* Back and forward live in the title bar; they move through this page's history first. */}
         <button
           type="button"
-          className="icon-btn tip-below"
+          className="icon-btn"
           onClick={() => void api.browser.navigate(browser.loading ? 'stop' : 'reload')}
           aria-label={browser.loading ? 'Stop' : 'Reload'}
           data-tip={browser.loading ? 'Stop' : 'Reload'}
@@ -288,7 +289,7 @@ export function BrowserPage(): ReactNode {
           </button>
           <button
             type="button"
-            className="icon-btn tip-below"
+            className="icon-btn"
             onClick={() => void api.browser.openExternal()}
             aria-label="Open in system browser"
             data-tip="Open in system browser"
@@ -297,7 +298,7 @@ export function BrowserPage(): ReactNode {
           </button>
           <button
             type="button"
-            className="icon-btn tip-below"
+            className="icon-btn tip-end"
             onClick={() => void handleClose()}
             aria-label="Close browser"
             data-tip="Close browser"
@@ -342,7 +343,7 @@ export function BrowserPage(): ReactNode {
             </button>
             <button
               type="button"
-              className="icon-btn tip-below"
+              className="icon-btn"
               onClick={() => void api.browser.dismissPopup()}
               aria-label="Dismiss popup notice"
               data-tip="Dismiss"

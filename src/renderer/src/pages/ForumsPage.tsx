@@ -7,6 +7,7 @@ import { api, errorInfo } from '@renderer/lib/api'
 import { formatCompact, formatDay, formatNumber, formatRelative } from '@renderer/lib/format'
 import { useAuthActions, useAvailabilityCheck } from '@renderer/lib/useAvailability'
 import { useLibrary } from '@renderer/lib/library'
+import { useSetCrumb } from '@renderer/lib/crumb'
 import { AvailabilityPanel, CheckAvailabilityButton, scanDepthToMaxPages } from '@renderer/components/AvailabilityPanel'
 import { Spinner, StatePanel } from '@renderer/components/ui'
 
@@ -184,6 +185,8 @@ export function ForumsPage(): ReactNode {
     [isUrl, q, search.data]
   )
   const selected = topics.find((t) => t.id === selectedId) ?? topics[0]
+  // "Forum search / Hades" in the title bar once a search is open.
+  useSetCrumb(q.trim() ? (isUrl ? (selected?.title ?? 'Topic link') : q.trim()) : '')
 
   const searchFor = (value: string): void => {
     if (!value) return
@@ -227,12 +230,12 @@ export function ForumsPage(): ReactNode {
   if (!q.trim()) {
     const recent = readRecent()
     const seen = new Set<string>()
-    const candidates = library
+    // Every library game not already a recent search, most recently played first.
+    const fromLibrary = [...library]
+      .sort((a, b) => (b.lastPlayedAt ?? 0) - (a.lastPlayedAt ?? 0) || a.name.localeCompare(b.name))
       .filter((game) => !seen.has(game.name) && !!seen.add(game.name))
       .filter((game) => !recent.some((item) => item.toLowerCase() === game.name.toLowerCase()))
-    // An even count, so the two columns end level.
-    const shown = Math.min(8, candidates.length)
-    const fromLibrary = candidates.slice(0, shown > 1 ? shown - (shown % 2) : shown)
+      .slice(0, 9)
     return (
       <div className="page forums-start">
         <div className="forums-start-inner">
@@ -245,7 +248,9 @@ export function ForumsPage(): ReactNode {
         </p>
         {fromLibrary.length > 0 && (
           <section className="forums-recent">
-            <h2 className="section-title">From your library</h2>
+            <h2 className="section-title">
+              From your library <span className="section-note">Recently played first</span>
+            </h2>
             <ul>
               {fromLibrary.map((game) => (
                 <li key={game.id}>

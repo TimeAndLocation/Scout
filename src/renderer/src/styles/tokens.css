@@ -83,9 +83,10 @@
   /* Off switch outline: 3:1 against --surface. */
   --switch-edge: oklch(0.56 0.008 75);
 
-  --tip-bg: oklch(0.275 0.008 70);
-  --tip-border: oklch(0.37 0.009 70);
-  --tip-text: oklch(0.95 0.005 80);
+  /* Tooltips float on a raised surface lighter than any button, with a shadow and no frame. */
+  --tip-bg: oklch(0.34 0.01 70);
+  --tip-text: oklch(0.97 0.004 80);
+  --tip-shadow: 0 4px 12px oklch(0.05 0.01 70 / 0.45), 0 1px 2px oklch(0.05 0.01 70 / 0.3);
 }
 
 :root[data-theme='light'] {
@@ -135,6 +136,6 @@
   --switch-edge: oklch(0.6 0.01 75);
 
   --tip-bg: oklch(0.26 0.01 70);
-  --tip-border: oklch(0.26 0.01 70);
   --tip-text: oklch(0.97 0.004 80);
+  --tip-shadow: 0 4px 12px oklch(0.3 0.02 70 / 0.22), 0 1px 2px oklch(0.3 0.02 70 / 0.16);
 }

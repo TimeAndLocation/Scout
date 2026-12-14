@@ -295,7 +295,7 @@ function Manage({ game, onExecutable, onRemove }: { game: LibraryGame; onExecuta
 
   return (
     <div className="popover-anchor" ref={ref}>
-      <button className="lib-bar-btn" aria-label="Manage" data-tip="Manage" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <button className="lib-bar-btn tip-end" aria-label="Manage" data-tip="Manage" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <Settings size={18} />
       </button>
       {open && (
@@ -524,7 +524,7 @@ function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void })
           </Link>
         )}
         <button
-          className={`lib-bar-btn fav${game.favorite ? ' on' : ''}`}
+          className={`lib-bar-btn fav tip-end${game.favorite ? ' on' : ''}`}
           onClick={toggleFavorite}
           aria-pressed={game.favorite}
           aria-label={game.favorite ? 'Remove from favorites' : 'Add to favorites'}
@@ -755,7 +755,7 @@ export function LibraryPage(): ReactNode {
             {adding ? <Spinner /> : <FolderPlus size={14} />} Add a game folder
           </button>
           <button
-            className="icon-btn framed"
+            className="icon-btn framed tip-above tip-end"
             data-tip="Fetch artwork again"
             aria-label="Fetch artwork again"
             onClick={() => void api.library.refresh().catch((err) => setAddError(errorInfo(err).message))}

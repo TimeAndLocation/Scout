@@ -590,7 +590,7 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
               </button>
             )}
             {done && (
-              <button className="icon-btn framed" onClick={onRun} aria-label="Check again" data-tip="Check again">
+              <button className="icon-btn framed tip-end" onClick={onRun} aria-label="Check again" data-tip="Check again">
                 <RotateCw size={14} />
               </button>
             )}
