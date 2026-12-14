@@ -15,7 +15,7 @@ What stage or error message did Scout show on the Downloads page?
 
 ## Environment
 
-- **Scout version:** (e.g. `v0.9.0`)
+- **Scout version:** (e.g. `v0.9.1`)
 - **Did it work in Scout's in-app Browser?** Yes / No
 
 ## Notes

@@ -21,7 +21,7 @@ What you expected to happen instead.
 
 ## Environment
 
-- **Scout version:** (e.g. `v0.9.0`)
+- **Scout version:** (e.g. `v0.9.1`)
 - **Windows version:** (e.g. Windows 11 24H2)
 - **Install method:** Prebuilt release / Built from source
 
