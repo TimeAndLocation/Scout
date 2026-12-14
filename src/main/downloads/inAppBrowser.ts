@@ -1,10 +1,12 @@
 import { BrowserWindow, nativeTheme, shell, WebContentsView, type DownloadItem, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
 import { IPC } from '@shared/ipc'
+import { chromeColors } from '@shared/theme'
 import type { BrowserBounds, InAppBrowserContext, InAppBrowserState } from '@shared/types'
 import { decidePopupAction, sanitizeBounds, shouldBlockRequest, uniqueDownloadName } from './browserPolicy'
 import { hostsSession } from './hosts/browser'
 import { inside, webUrl } from './safety'
+import { getSettings } from '../services/settings'
 
 // Contained in-app browser built on Electron's WebContentsView.
 // Lets the user interact with unsupported file hosts (1fichier, MEGA, Google Drive,
@@ -112,8 +114,10 @@ function publicContext(ctx: BrowserCaptureContext): InAppBrowserContext {
   }
 }
 
+/** --bg of the current theme, so the view matches .browser-viewport before a page paints. */
 function bgColor(): string {
-  return nativeTheme.shouldUseDarkColors ? '#110f0d' : '#f5f3f0'
+  const { tone, pureBlack, highContrast } = getSettings()
+  return chromeColors({ dark: nativeTheme.shouldUseDarkColors, tone, pureBlack, highContrast }).color
 }
 
 function detach(handle: SessionHandle): void {
