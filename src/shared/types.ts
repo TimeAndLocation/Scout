@@ -39,6 +39,20 @@ export interface Settings {
   hideEmulatorNotice: boolean
   /** Delete downloaded archives once they extracted successfully. */
   deleteArchives: boolean
+  /** Windows notification when a download is ready, while Scout is not in front. */
+  notifyFinished: boolean
+  /** Windows notification when a download fails or needs the browser. */
+  notifyFailed: boolean
+  /** Notifications play the system sound. */
+  alertSound: boolean
+  /** Downloads that transfer at the same time; the rest wait their turn. 0 means no limit. */
+  maxDownloads: MaxDownloads
+  /** Closing the window keeps Scout running in the notification area. */
+  closeToTray: boolean
+  /** Open Scout when Windows starts. With closeToTray, it opens in the tray. */
+  startWithWindows: boolean
+  /** Set once the "still running in the tray" notice was shown. */
+  trayHintShown: boolean
   theme: ThemePreference
   accent: AccentName
   tone: ToneName
@@ -91,6 +105,13 @@ export const DEFAULT_SETTINGS: Settings = {
   autoEmulator: false,
   hideEmulatorNotice: false,
   deleteArchives: true,
+  notifyFinished: true,
+  notifyFailed: true,
+  alertSound: true,
+  maxDownloads: 0,
+  closeToTray: false,
+  startWithWindows: false,
+  trayHintShown: false,
   theme: 'dark',
   accent: 'amber',
   tone: 'warm',
@@ -158,6 +179,9 @@ export type SortOption =
   | 'reviews'
   | 'release-new'
   | 'name'
+
+export const MAX_DOWNLOADS = [0, 1, 2, 3, 5] as const
+export type MaxDownloads = (typeof MAX_DOWNLOADS)[number]
 
 /** Optional details on a Store card. */
 export const CARD_FIELDS = ['year', 'reviews', 'check', 'tags', 'owned'] as const

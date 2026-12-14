@@ -181,7 +181,7 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
         <span className="dl-when num">{whenText(entry, progress)}</span>
         <span className="dl-actions" onClick={(event) => event.stopPropagation()}>
           {busy && <Spinner />}
-          {entry.status === 'downloading' && (
+          {(entry.status === 'downloading' || entry.status === 'queued') && (
             <RowIcon label="Pause" onClick={() => void act(() => api.downloads.pause(entry.id))}>
               <Pause size={16} />
             </RowIcon>

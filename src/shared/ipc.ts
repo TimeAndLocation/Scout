@@ -52,6 +52,8 @@ export const IPC = {
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
   settingsChanged: 'settings:changed',
+  appNavigate: 'app:navigate',
+  appInfo: 'app:info',
 
   downloadsList: 'downloads:list',
   downloadsStart: 'downloads:start',
@@ -132,6 +134,10 @@ export interface AppApi {
   platform: string
   /** Windows 11 22H2 or later, where the Mica backdrop works. */
   supportsMica: boolean
+  /** packaged is false when running from source, where Start with Windows is not offered. */
+  appInfo(): Promise<{ packaged: boolean }>
+  /** The main process asks for a page, e.g. after a notification click. Returns an unsubscribe function. */
+  onNavigate(listener: (path: string) => void): () => void
   steam: {
     browse(query: BrowseQuery, start: number): Promise<BrowsePage>
     details(appId: number): Promise<GameDetails>

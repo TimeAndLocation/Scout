@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeTheme, net, protocol, shell } from 'electron'
+import { app, BrowserWindow, nativeTheme, net, Notification, protocol, shell } from 'electron'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { release } from 'node:os'
@@ -6,7 +6,10 @@ import { chromeColors } from '@shared/theme'
 import { UI_SCALES, type Settings } from '@shared/types'
 import { refreshBrowserLayout } from './downloads/inAppBrowser'
 import { registerIpc } from './ipc'
-import { listDownloads, loadDownloads } from './downloads/manager'
+import { listDownloads, loadDownloads, startWaitingDownloads } from './downloads/manager'
+import { IPC } from '@shared/ipc'
+import { setupAlerts } from './alerts'
+import { setupTray } from './tray'
 import { ART_SCHEME, artFilePath, loadLibrary } from './library/store'
 import { configureEncryptedDns, disableQuic } from './services/dns'
 import { getSettings, loadSettings, onSettingsChange, updateSettings } from './services/settings'
@@ -21,6 +24,53 @@ const TRANSPARENT = '#00000000'
 const MICA_SUPPORTED = process.platform === 'win32' && Number(release().split('.')[2]) >= 22621
 
 let mainWindow: BrowserWindow | null = null
+
+/** True once Scout is really quitting, so closing the window no longer hides it to the tray. */
+let quitting = false
+
+/** Windows starts Scout with this flag; with Close to tray on, it then opens in the tray only. */
+const LOGIN_FLAG = '--tray'
+
+// One Scout at a time. Opening it again brings the running one forward, even from the tray.
+const singleInstance = app.requestSingleInstanceLock()
+if (!singleInstance) app.quit()
+
+/** Brings the window forward, creating it if needed, and opens a page when given one. */
+function showWindow(path?: string): void {
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow(true)
+  const win = mainWindow!
+  if (win.isMinimized()) win.restore()
+  win.show()
+  win.focus()
+  if (!path) return
+  const go = (): void => win.webContents.send(IPC.appNavigate, path)
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', go)
+  else go()
+}
+
+function inFront(): boolean {
+  return !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused()
+}
+
+/** Keeps the Windows login item in step with Start with Windows. Only the installed app registers itself. */
+function applyLoginItem(): void {
+  if (!app.isPackaged || process.platform !== 'win32') return
+  const { startWithWindows } = getSettings()
+  if (app.getLoginItemSettings({ args: [LOGIN_FLAG] }).openAtLogin !== startWithWindows) {
+    app.setLoginItemSettings({ openAtLogin: startWithWindows, args: [LOGIN_FLAG] })
+  }
+}
+
+/** The first time the window hides to the tray, say where Scout went. */
+function trayHint(): void {
+  if (getSettings().trayHintShown || !Notification.isSupported()) return
+  updateSettings({ trayHintShown: true })
+  new Notification({
+    title: 'Scout is still running',
+    body: 'Downloads keep going in the background. Click the Scout icon in the notification area to open it, or right-click it to quit.',
+    silent: true
+  }).show()
+}
 
 function useMica(): boolean {
   return MICA_SUPPORTED && getSettings().mica
@@ -63,7 +113,7 @@ function stepScale(direction: -1 | 0 | 1): void {
   if (next !== current) updateSettings({ uiScale: next })
 }
 
-function createWindow(): void {
+function createWindow(visible = true): void {
   nativeTheme.themeSource = getSettings().theme
 
   mainWindow = new BrowserWindow({
@@ -87,7 +137,17 @@ function createWindow(): void {
     }
   })
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show())
+  mainWindow.once('ready-to-show', () => {
+    if (visible) mainWindow?.show()
+  })
+
+  // With Close to tray on, closing only hides the window. Quit from the tray menu ends Scout.
+  mainWindow.on('close', (event) => {
+    if (quitting || !getSettings().closeToTray) return
+    event.preventDefault()
+    mainWindow?.hide()
+    trayHint()
+  })
 
   // Ctrl with plus, minus or 0, and Ctrl with the mouse wheel, change the UI scale setting
   // instead of Chromium's own zoom, so Settings, the title bar and the saved value stay in step.
@@ -129,7 +189,14 @@ function createWindow(): void {
 // Library images the user picked are served from userData through this scheme.
 protocol.registerSchemesAsPrivileged([{ scheme: ART_SCHEME, privileges: { standard: true, secure: true } }])
 
+app.on('before-quit', () => {
+  quitting = true
+})
+
+app.on('second-instance', () => showWindow())
+
 app.whenReady().then(() => {
+  if (!singleInstance) return
   app.setAppUserModelId('dev.local.scout')
   protocol.handle(ART_SCHEME, (request) => {
     const path = artFilePath(request.url)
@@ -143,9 +210,18 @@ app.whenReady().then(() => {
   onSettingsChange((next, prev) => {
     if (next.uiScale !== prev.uiScale) applyZoom()
     if (CHROME_KEYS.some((key) => next[key] !== prev[key])) applyTheme()
+    if (next.maxDownloads !== prev.maxDownloads) startWaitingDownloads()
+    if (next.startWithWindows !== prev.startWithWindows) applyLoginItem()
   })
   nativeTheme.on('updated', applyTheme)
-  createWindow()
+  applyLoginItem()
+  setupTray({
+    show: showWindow,
+    quit: () => app.quit()
+  })
+  setupAlerts(inFront, showWindow)
+  // Started by Windows with Close to tray on: stay in the tray until opened.
+  createWindow(!(process.argv.includes(LOGIN_FLAG) && getSettings().closeToTray))
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

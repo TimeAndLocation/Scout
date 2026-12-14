@@ -1,6 +1,6 @@
-import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { AppError, IPC, type IpcResult } from '@shared/ipc'
-import { CARD_FIELDS, NAV_ITEMS, SORT_OPTIONS, UI_SCALES, type BrowseQuery, type DownloadRequest, type NavItem, type ReviewFilter, type ReviewSort, type SavedFilter, type Settings, type UiScale } from '@shared/types'
+import { CARD_FIELDS, MAX_DOWNLOADS, NAV_ITEMS, SORT_OPTIONS, UI_SCALES, type BrowseQuery, type DownloadRequest, type MaxDownloads, type NavItem, type ReviewFilter, type ReviewSort, type SavedFilter, type Settings, type UiScale } from '@shared/types'
 import * as availability from './availability/service'
 import { cachedChecks, clearCheckIndex } from './availability/checkIndex'
 import { getAuthStatus, logout, openLoginWindow } from './availability/csrin/client'
@@ -128,6 +128,12 @@ function settingsPatch(raw: Partial<Settings>): Partial<Settings> {
   if (typeof raw.useMockAvailability === 'boolean') patch.useMockAvailability = raw.useMockAvailability
   if (typeof raw.torrentClient === 'string' && /^[a-z]{2,20}$/.test(raw.torrentClient)) patch.torrentClient = raw.torrentClient
   if (typeof raw.deleteArchives === 'boolean') patch.deleteArchives = raw.deleteArchives
+  if (typeof raw.notifyFinished === 'boolean') patch.notifyFinished = raw.notifyFinished
+  if (typeof raw.notifyFailed === 'boolean') patch.notifyFailed = raw.notifyFailed
+  if (typeof raw.alertSound === 'boolean') patch.alertSound = raw.alertSound
+  if (MAX_DOWNLOADS.includes(raw.maxDownloads as MaxDownloads)) patch.maxDownloads = raw.maxDownloads
+  if (typeof raw.closeToTray === 'boolean') patch.closeToTray = raw.closeToTray
+  if (typeof raw.startWithWindows === 'boolean') patch.startWithWindows = raw.startWithWindows
   if (typeof raw.hideEmulatorNotice === 'boolean') patch.hideEmulatorNotice = raw.hideEmulatorNotice
   if (raw.autoEmulator === false) patch.autoEmulator = false
   return patch
@@ -171,6 +177,7 @@ export function registerIpc(): void {
   handle(IPC.authLogout, () => logout())
 
   handle(IPC.settingsGet, () => getSettings())
+  handle(IPC.appInfo, () => ({ packaged: app.isPackaged }))
   onSettingsChange((next) => {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send(IPC.settingsChanged, next)

@@ -339,6 +339,9 @@ export function AppShell(): ReactNode {
     document.documentElement.dataset.platform = api.platform
   }, [])
 
+  // A notification or the tray menu asks for a page.
+  useEffect(() => api.onNavigate((path) => navigate(path)), [navigate])
+
   // History state from react-router tells us whether Back/Forward are possible.
   const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
   const navType = useNavigationType()

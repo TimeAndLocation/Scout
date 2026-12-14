@@ -13,6 +13,14 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
 const api: AppApi = {
   platform: process.platform,
   supportsMica: process.platform === 'win32' && Number(process.getSystemVersion().split('.')[2]) >= 22621,
+  appInfo: () => invoke(IPC.appInfo),
+  onNavigate: (listener) => {
+    const wrapped = (_e: Electron.IpcRendererEvent, path: string): void => {
+      if (typeof path === 'string' && path.startsWith('/')) listener(path)
+    }
+    ipcRenderer.on(IPC.appNavigate, wrapped)
+    return () => ipcRenderer.removeListener(IPC.appNavigate, wrapped)
+  },
   steam: {
     browse: (query, start) => invoke(IPC.steamBrowse, query, start),
     details: (appId) => invoke(IPC.steamDetails, appId),

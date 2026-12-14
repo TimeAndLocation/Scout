@@ -50,6 +50,83 @@ const browserControls = new Map<string, BrowserTransferControl>()
 let persistTimer: NodeJS.Timeout | undefined
 let broadcastTimer: NodeJS.Timeout | undefined
 
+/** How a download ended, for alerts: ready to use, failed, or handed to the browser. */
+export type DownloadOutcome = 'finished' | 'failed' | 'browser'
+const outcomeListeners = new Set<(outcome: DownloadOutcome, entry: DownloadEntry) => void>()
+const changeListeners = new Set<(entries: DownloadEntry[]) => void>()
+
+export function onDownloadOutcome(listener: (outcome: DownloadOutcome, entry: DownloadEntry) => void): () => void {
+  outcomeListeners.add(listener)
+  return () => outcomeListeners.delete(listener)
+}
+
+/** Called at most every 200 ms while downloads change. */
+export function onDownloadsChanged(listener: (entries: DownloadEntry[]) => void): () => void {
+  changeListeners.add(listener)
+  return () => changeListeners.delete(listener)
+}
+
+function announce(outcome: DownloadOutcome, entry: DownloadEntry): void {
+  for (const listener of outcomeListeners) {
+    try {
+      listener(outcome, entry)
+    } catch (error) {
+      console.warn('[downloads] outcome listener failed', error)
+    }
+  }
+}
+
+// ---------------------------------------------------------------- download limit
+
+/** Downloads moving bytes right now. Extraction and browser downloads do not count. */
+const transferring = new Set<string>()
+const waiting: Array<() => void> = []
+
+function slotFree(): boolean {
+  const limit = getSettings().maxDownloads
+  return !limit || transferring.size < limit
+}
+
+/** Lets waiting downloads start, oldest first, while the limit allows. */
+export function startWaitingDownloads(): void {
+  for (const wake of [...waiting]) wake()
+}
+
+/** Waits for a free slot under the download limit, showing the entry as queued meanwhile. */
+async function takeSlot(entry: DownloadEntry, signal: AbortSignal): Promise<void> {
+  if (!waiting.length && slotFree()) {
+    transferring.add(entry.id)
+    return
+  }
+  update(entry, { status: 'queued', speed: 0, stage: undefined }, true)
+  await new Promise<void>((resolve, reject) => {
+    const wake = (): void => {
+      // Only the first in line may take a slot, so downloads start in the order they were added.
+      if (waiting[0] !== wake || !slotFree()) return
+      done()
+      transferring.add(entry.id)
+      resolve()
+      startWaitingDownloads()
+    }
+    const onAbort = (): void => {
+      done()
+      reject(new Error('Stopped while queued.'))
+      startWaitingDownloads()
+    }
+    const done = (): void => {
+      waiting.splice(waiting.indexOf(wake), 1)
+      signal.removeEventListener('abort', onAbort)
+    }
+    waiting.push(wake)
+    signal.addEventListener('abort', onAbort, { once: true })
+    wake()
+  })
+}
+
+function releaseSlot(entry: DownloadEntry): void {
+  if (transferring.delete(entry.id)) startWaitingDownloads()
+}
+
 const storePath = (): string => join(app.getPath('userData'), 'downloads.json')
 
 export function loadDownloads(): void {
@@ -99,6 +176,7 @@ function changed(important = false): void {
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed()) win.webContents.send(IPC.downloadsChanged, entries)
     }
+    for (const listener of changeListeners) listener(entries)
   }, 200)
 }
 
@@ -305,6 +383,7 @@ async function browserFallback(entry: DownloadEntry, index: number, reason: stri
     status: 'browser', stage: undefined, speed: 0, resume: undefined, retry: undefined, finishedAt: Date.now(),
     notice: `${prefix}${reason.replace(/\.?$/, '.')} ${action}${kept}`
   }, true)
+  announce('browser', entry)
   return 'page'
 }
 
@@ -510,6 +589,7 @@ async function finalizeEntry(entry: DownloadEntry, signal: AbortSignal): Promise
   }
   update(entry, { status: 'finished', speed: 0, finishedAt: Date.now() }, true)
   addFromDownload(entry)
+  announce('finished', entry)
   return extractTo
 }
 
@@ -519,12 +599,19 @@ async function run(entry: DownloadEntry): Promise<void> {
   jobs.set(entry.id, controller)
   let extractTo: string | undefined
   try {
-    for (let index = entry.files.length; index < entry.sources.length; index++) {
-      update(entry, { status: 'downloading', part: index + 1, partReceived: entry.resume?.part === index ? entry.partReceived : 0, partTotal: undefined })
-      const outcome = await downloadPart(entry, index, signal)
-      if (outcome === 'page') return
-      // The link held several files. Download the first of them next.
-      if (outcome === 'expanded') index--
+    if (entry.files.length < entry.sources.length) {
+      await takeSlot(entry, signal)
+      try {
+        for (let index = entry.files.length; index < entry.sources.length; index++) {
+          update(entry, { status: 'downloading', part: index + 1, partReceived: entry.resume?.part === index ? entry.partReceived : 0, partTotal: undefined })
+          const outcome = await downloadPart(entry, index, signal)
+          if (outcome === 'page') return
+          // The link held several files. Download the first of them next.
+          if (outcome === 'expanded') index--
+        }
+      } finally {
+        releaseSlot(entry)
+      }
     }
     extractTo = await finalizeEntry(entry, signal)
   } catch (error) {
@@ -541,6 +628,7 @@ async function run(entry: DownloadEntry): Promise<void> {
       const message = looksBlocked(error) ? downloadBlockedMessage(name) : (error as Error).message
       // The partial file stays, so Resume can continue a failed download too.
       update(entry, { status: 'failed', speed: 0, retry: undefined, stage: undefined, error: message, finishedAt: Date.now() }, true)
+      announce('failed', entry)
     }
   } finally {
     jobs.delete(entry.id)
@@ -698,6 +786,7 @@ function attachBrowserDownload(capture: CapturedBrowserDownload): string {
         await rm(tempPath, { force: true }).catch(() => undefined)
         const message = !existsSync(tempPath) || looksBlocked(error) ? downloadBlockedMessage(finalName) : (error as Error).message
         update(target, { status: 'failed', speed: 0, error: message, finishedAt: Date.now() }, true)
+        announce('failed', target)
       }
     } else if (state === 'cancelled') {
       await rm(tempPath, { force: true }).catch(() => undefined)
@@ -712,6 +801,7 @@ function attachBrowserDownload(capture: CapturedBrowserDownload): string {
           status: 'failed', speed: 0, resume: undefined, retry: undefined, stage: undefined,
           error: 'The download was interrupted in the browser.', finishedAt: Date.now()
         }, true)
+        announce('failed', target)
       }
     }
   })
@@ -768,7 +858,7 @@ export async function cancelDownload(id: string): Promise<void> {
 
 export function pauseDownload(id: string): void {
   const entry = find(id)
-  if (entry.status !== 'downloading') throw new Error('Only a running download can be paused.')
+  if (entry.status !== 'downloading' && entry.status !== 'queued') throw new Error('Only a running download can be paused.')
   const control = browserControls.get(entry.id)
   if (control) return control.pause()
   jobs.get(entry.id)?.abort('pause')

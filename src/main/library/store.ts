@@ -111,6 +111,11 @@ function listed(game: LibraryGame): LibraryGame {
   return { ...game, customArt, running: running.has(game.id), installed: existsSync(game.folder) }
 }
 
+/** The library game a download added, if any. */
+export function libraryIdForDownload(downloadId: string): string | undefined {
+  return games.find((game) => game.downloadId === downloadId)?.id
+}
+
 export function listLibrary(): LibraryGame[] {
   return games.map(listed)
 }

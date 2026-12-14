@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, ChevronUp, ExternalLink, GripVertical, Monitor, Moon, Sun } from 'lucide-react'
-import { CARD_FIELDS, DEFAULT_SETTINGS, UI_SCALES, type AccentName, type CardField, type NavItem, type CardSize, type MotionPreference, type StartPage, type ThemePreference, type ToneName, type UiScale } from '@shared/types'
+import { CARD_FIELDS, DEFAULT_SETTINGS, MAX_DOWNLOADS, UI_SCALES, type MaxDownloads, type AccentName, type CardField, type NavItem, type CardSize, type MotionPreference, type StartPage, type ThemePreference, type ToneName, type UiScale } from '@shared/types'
 import { ACCENT_NAMES, ACCENTS, lightAccentLightness, TONE_NAMES, TONES } from '@shared/theme'
 import type { EmulatorRelease } from '@shared/types'
 import { api, errorInfo, type ErrorInfo } from '@renderer/lib/api'
@@ -411,18 +411,89 @@ const START_PAGES: Array<{ value: StartPage; label: string }> = [
   { value: 'last', label: 'Where you left off' }
 ]
 
-function StartupSettings(): ReactNode {
+function AlertSettings(): ReactNode {
   const { settings, update } = useSettings()
   return (
-    <div className="setting">
-      <div className="label">
-        <strong>Start page</strong>
-        <p>The page Scout opens on. Where you left off reopens the last page you had open, except the Browser.</p>
+    <>
+      <div className="setting">
+        <div className="label">
+          <strong>Notify when a download is ready</strong>
+          <p>A Windows notification once a game is downloaded and extracted. Click it to open the game. Shown only while Scout is not the window in front.</p>
+        </div>
+        <div className="control">
+          <Switch label="Notify when a download is ready" checked={settings.notifyFinished} onChange={(notifyFinished) => void update({ notifyFinished })} />
+        </div>
       </div>
-      <div className="control">
-        <Select label="Start page" value={settings.startPage} options={START_PAGES} onChange={(startPage) => void update({ startPage })} align="right" />
+      <div className="setting">
+        <div className="label">
+          <strong>Notify when a download fails</strong>
+          <p>Also when a link opens a web page and the download needs you in the browser.</p>
+        </div>
+        <div className="control">
+          <Switch label="Notify when a download fails" checked={settings.notifyFailed} onChange={(notifyFailed) => void update({ notifyFailed })} />
+        </div>
       </div>
-    </div>
+      <div className="setting">
+        <div className="label">
+          <strong>Notification sound</strong>
+          <p>Play the Windows notification sound with these alerts.</p>
+        </div>
+        <div className="control">
+          <Switch
+            label="Notification sound"
+            checked={settings.alertSound}
+            disabled={!settings.notifyFinished && !settings.notifyFailed}
+            onChange={(alertSound) => void update({ alertSound })}
+          />
+        </div>
+      </div>
+    </>
+  )
+}
+
+function StartupSettings(): ReactNode {
+  const { settings, update } = useSettings()
+  const info = useQuery({ queryKey: ['app-info'], queryFn: () => api.appInfo(), staleTime: Infinity })
+  const packaged = info.data?.packaged !== false
+  return (
+    <>
+      <div className="setting">
+        <div className="label">
+          <strong>Close to tray</strong>
+          <p>Closing the window keeps Scout running in the notification area, so downloads carry on. Quit from the tray icon's menu.</p>
+        </div>
+        <div className="control">
+          <Switch label="Close to tray" checked={settings.closeToTray} onChange={(closeToTray) => void update({ closeToTray })} />
+        </div>
+      </div>
+      <div className="setting">
+        <div className="label">
+          <strong>Start with Windows</strong>
+          <p>
+            {packaged
+              ? `Open Scout when you sign in to Windows.${settings.closeToTray ? ' With Close to tray on, it starts in the tray.' : ''}`
+              : 'Only in the installed app. Scout is running from source.'}
+          </p>
+        </div>
+        <div className="control">
+          <Switch
+            label="Start with Windows"
+            checked={packaged && settings.startWithWindows}
+            disabled={!packaged}
+            onChange={(startWithWindows) => void update({ startWithWindows })}
+          />
+        </div>
+      </div>
+      <div className="setting">
+        <div className="label">
+          <strong>Start page</strong>
+          <p>The page Scout opens on. Where you left off reopens the last page you had open, except the Browser.</p>
+        </div>
+        <div className="control">
+          <Select label="Start page" value={settings.startPage} options={START_PAGES} onChange={(startPage) => void update({ startPage })} align="right" />
+        </div>
+      </div>
+    </>
   )
 }
 
@@ -833,6 +904,22 @@ export function SettingsPage(): ReactNode {
             <Switch label="Delete archives after extracting" checked={settings.deleteArchives} onChange={(deleteArchives) => void update({ deleteArchives })} />
           </div>
         </div>
+        <div className="setting">
+          <div className="label">
+            <strong>Downloads at once</strong>
+            <p>How many downloads transfer at the same time. The rest wait in line as Queued. Downloads started in the browser are not counted.</p>
+          </div>
+          <div className="control">
+            <Select<`${MaxDownloads}`>
+              label="Downloads at once"
+              value={`${settings.maxDownloads}`}
+              options={MAX_DOWNLOADS.map((value) => ({ value: `${value}` as const, label: value ? String(value) : 'No limit' }))}
+              onChange={(value) => void update({ maxDownloads: Number(value) as MaxDownloads })}
+              align="right"
+            />
+          </div>
+        </div>
+        <AlertSettings />
         <TorrentClientSetting />
         <EmulatorSetting />
       </section>
