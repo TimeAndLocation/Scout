@@ -1,9 +1,19 @@
 {
-  "name": "gameapp",
+  "name": "scout",
   "productName": "Scout",
-  "version": "0.1.0",
+  "version": "0.9.0",
   "private": true,
-  "description": "Browse Steam games and check availability on cs.rin.ru",
+  "description": "Desktop app for browsing Steam games, checking cs.rin.ru availability, downloading builds, and managing a local game library",
+  "license": "MIT",
+  "author": "TimeAndLocation",
+  "homepage": "https://github.com/TimeAndLocation/Scout#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TimeAndLocation/Scout.git"
+  },
+  "bugs": {
+    "url": "https://github.com/TimeAndLocation/Scout/issues"
+  },
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
@@ -12,6 +22,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "node --test \"tests/**/*.test.mjs\"",
     "dist": "electron-vite build && electron-builder --win --dir",
+    "dist:release": "electron-vite build && electron-builder --win",
     "postinstall": "node node_modules/electron/install.js"
   },
   "dependencies": {

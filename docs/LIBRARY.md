@@ -1,28 +1,43 @@
-# Library
+# Local Game Library
 
-The Library tab lists the games Scout installed and starts them. Code lives in `src/main/library/store.ts` (main process), `src/main/services/steam/library.ts` (Steam data), pure helpers in `src/shared/library.ts` (tested in `tests/library.test.mjs`) and the page in `src/renderer/src/pages/LibraryPage.tsx`.
+Scout's **Library** organizes every game you download and extract—plus any existing game folders you add manually—into a clean Steam-inspired launcher with artwork, developer news, executable picking, and play-time tracking.
 
-## What gets in
+Implementation spans `src/main/library/store.ts` (persistence & process tracking), `src/main/services/steam/library.ts` (Steam artwork & news), `src/shared/library.ts` (pure helpers tested in `tests/library.test.mjs`), and `src/renderer/src/pages/LibraryPage.tsx`.
 
-- A download that finishes with an extracted folder is added when it finishes. Downloads without a folder (a RAR without 7-Zip, a single file) are not.
-- On the first start with the library, finished downloads from before are imported, if their folder still exists.
-- **Add a game folder** at the bottom of the list adds any folder. Its name is cleaned of version suffixes ("Hades v1.38290" becomes "Hades") and matched to a Steam app by exact title through the store search. Without a match there is no art or news.
-- The list is saved to `library.json` beside `settings.json`. Removing a game never touches the Downloads list. **Remove from library** can also move the folder to the Recycle Bin, never a link or junction.
+---
 
-## Picking what Play starts
+## Adding and managing games
 
-1. Steam's Windows launch options from `api.steamcmd.net` (`config.launch`). These match also when the archive wraps the game in one more folder.
-2. Otherwise every `.exe` up to six folders deep is ranked: installers, redistributables, crash reporters and anti-cheat services are left out, and a name like the game's, a shallow path and a large file rank higher. An Unreal game's small bootstrap at the root beats `*-Win64-Shipping.exe`.
-3. **Choose executable** (the gear menu, or Change in the Install card) lists every `.exe` and has Browse. The path must stay inside the game folder.
+- **Automatic import.** Whenever a download finishes and extracts into a folder, Scout adds it to your Library automatically. Non-extracted downloads (such as a single loose file or an unextracted `.rar` when neither 7-Zip nor WinRAR is installed) are skipped.
+- **Manual folders.** Click **Add a game folder** at the bottom of the Library sidebar to import any existing installation. Scout strips version suffixes from the folder name (for example, `Hades v1.38290` → `Hades`) and matches it against Steam's catalog to pull artwork and updates. Unmatched folders still work and launch normally—just without Steam art or news.
+- **Filtering & sorting.** Search by title, filter by **All**, **Favorites**, or **Played**, and sort alphabetically, by recent play, or by play time.
+- **Removing games.** Library state is stored in `library.json` beside `settings.json`, independent of your Downloads history. **Remove from library** can optionally move the game folder to the Windows Recycle Bin (never following symlinks or junctions).
 
-Play spawns the executable with the game folder as working directory, detached. Scout tracks that process: the row shows Running, the button becomes Stop (which ends the process tree with `taskkill /T`), and the time until it exits is added to play time. A game whose launcher exits right away and starts the real game separately counts only the launcher's time. Closing Scout leaves running games alone and counts their time so far.
+---
 
-## Steam data
+## Executable selection & launching
 
-| What | Where |
+When you click **Play**, Scout picks what to launch in this order:
+
+1. **Steam's Windows launch config** (`config.launch` from `api.steamcmd.net`), matched even when an archive wraps the game inside an extra top-level folder.
+2. **Heuristic ranking** across `.exe` files up to six directories deep: installers, redistributables, crash reporters, and anti-cheat helpers are excluded, while executables matching the game name, sitting near the root, and having larger file sizes rank higher (for Unreal games, the root bootstrap executable is preferred over deep `*-Win64-Shipping.exe` binaries).
+3. **Manual override.** Use **Choose executable** (from the gear menu or the **Install** card) to pick any `.exe` inside the game folder, or browse directly. Selections are constrained to stay inside the game's directory.
+
+### Process & play-time tracking
+
+- Scout spawns the chosen executable detached with the game folder as its working directory.
+- While running, the Library entry shows **Running** and **Play** becomes **Stop** (terminating the process tree via `taskkill /T`).
+- Elapsed time until exit is added to total play time. If you close Scout while a game is running, the game stays open and play time accumulated up to shutdown is saved.
+- Note: if a game uses a short-lived bootstrap launcher that immediately exits after spawning a separate process, only the launcher's lifetime is measured.
+
+---
+
+## Steam artwork & news
+
+| Asset | Source |
 | --- | --- |
-| Hero, cover, header, icon | `IStoreBrowseService/GetItems` (hashed asset paths) |
-| Logo and where it sits on the hero | `api.steamcmd.net` `common.library_assets_full.library_logo` |
-| News and updates | `store.steampowered.com/events/ajaxgetpartnereventspageable`: the event type (patch notes, update, major update, news and so on), cover image and BBCode body, 20 per page. If it fails, `ISteamNews/GetNewsForApp` announcements, first page only. |
+| Hero banner, cover, header, icon | `IStoreBrowseService/GetItems` |
+| Transparent logo & hero placement | `api.steamcmd.net` (`common.library_assets_full.library_logo`) |
+| Patch notes & developer announcements | `store.steampowered.com/events/ajaxgetpartnereventspageable` (20 per page, with event badges and cover images; falls back to `ISteamNews/GetNewsForApp`) |
 
-Art is saved with the game and fetched again after a week, or with the refresh button at the bottom of the list. Post bodies are BBCode turned into HTML in the main process (only http(s) links and images survive, YouTube embeds become a linked thumbnail), then sanitized with DOMPurify like every other Steam HTML.
+Artwork metadata is cached locally with each library entry and refreshes automatically after seven days—or on demand via the refresh button at the bottom of the sidebar. Steam BBCode posts are converted to HTML in the main process (retaining only HTTP(S) links, images, and linked YouTube thumbnails) and sanitized with DOMPurify before rendering.

@@ -1,61 +1,161 @@
 # Scout
 
-A desktop app for browsing Steam games and checking whether cs.rin.ru has a build of them.
+**Browse Steam's catalog, check build availability on cs.rin.ru, download and extract releases, and manage your local library—all from one desktop app.**
 
-- **Store.** A grid of Steam games with search, tag filters and sorting. Click a game for a store-style page with the banner, description, screenshots and requirements. Click the review score on that page to read Steam reviews in a side panel.
-- **Check availability.** The button on a game page looks the game up on cs.rin.ru, lists the builds it finds with their download links, and compares each build against Steam's current build ID and patch notes.
-- **Downloads.** Direct links in a build's Download menu are downloaded by Scout, every part of a multi-part set first, then extracted into a folder named after the game and version. Downloads can be paused and resumed, even after a restart, and retry network errors on their own. Links on pixeldrain, gofile, multiup, filecrypt, vikingfile, mocha and origrid are resolved to the real file first. Torrents and magnets go to your torrent client, other file-host pages open in the browser, and every link has Copy link. The Downloads page lists active and finished downloads. See [docs/DOWNLOADS.md](docs/DOWNLOADS.md).
-- **Library.** Every download that finishes and extracts lands here, laid out like the Steam library: games down the left with search, filters (All, Favorites, Played) and sorting, and the selected game on the right with its banner and logo, Play, favorites, play time, and the announcements and patch notes the developer posts on Steam. Scout starts the executable Steam's launch options name, or its best guess, and you can pick another. Folders you already have can be added too. See [docs/LIBRARY.md](docs/LIBRARY.md).
-- **Forum search.** The manual mode. Search cs.rin.ru topics yourself, pick one, and check only that topic.
-- **Settings.** Dark, light or system theme, cs.rin.ru sign-in, download folder, torrent client, the optional Goldberg emulator (gbe_fork) step, Steam store region, and a switch for sample data.
+[![Pre-release v0.9.0](https://img.shields.io/badge/release-v0.9.0--pre-f59e0b?style=flat-square)](https://github.com/TimeAndLocation/Scout/releases)
+[![Platform: Windows](https://img.shields.io/badge/platform-Windows%20x64-0ea5e9?style=flat-square)](https://github.com/TimeAndLocation/Scout/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=flat-square)](LICENSE)
 
-Live availability checks are on by default. Sign in through **Settings > Sign in** to see member-only links. **Use sample data** switches to generated examples. Scout reads forum posts, not the files they link to. A Steam match does not verify a download's safety or availability. See [docs/HANDOFF-csrin.md](docs/HANDOFF-csrin.md).
+> **Status: Pre-1.0 (`v0.9.0`)**  
+> Scout is feature-complete for day-to-day Windows use, but not quite 1.0 yet. Expect occasional edge cases with non-standard forum posts or file-host changes, unsigned Windows binaries (SmartScreen warning on first run), and the default Electron icon until 1.0 lands.
 
-## Running it
+![Scout Store view](docs/screenshots/store.png)
 
-Requires Node 22 or newer.
+---
+
+## Why Scout?
+
+Finding out whether a Steam game has an up-to-date build on `cs.rin.ru` usually means juggling browser tabs, digging through 30-page forum threads, cross-referencing SteamDB build IDs, chasing redirects across file hosts, manually unpacking multi-part archives, and wiring up a launcher afterward.
+
+Scout brings the whole loop into a fast, quiet desktop client with no API keys required.
+
+## Highlights
+
+### Steam Storefront & Reviews
+Browse Steam's catalog by search, tags, sort order, and region—without storefront clutter. Every game page displays its banner, description, screenshots, system requirements, and review score; clicking the score opens a slide-over **Reviews** drawer with sentiment and sort filters.
+
+### Live Availability & Version Matching
+Press **Check availability** on any game page (or search manually in **Forum search**) to scan the game's `cs.rin.ru` thread across pages. Scout groups multi-mirror posts by release, scores uploader history, separates patches/fixes from full builds, and cross-checks every build against Steam's live public build ID and patch notes so you can tell at a glance what is **Latest** and what is outdated.
+
+![Game page with cs.rin.ru availability table](docs/screenshots/game-availability.png)
+
+### Built-in Downloader, Host Resolvers & In-App Browser
+Scout downloads direct links and multi-part archive sets natively with **pause, resume across restarts, automatic retries, checksum verification, and safe archive extraction** (including automatic password detection from forum posts).
+
+- **8 built-in host resolvers:** `pixeldrain` (via ECH-protected mirror with SHA-256 checks), `gofile`, `multiup`, `filecrypt`, `privatebin`, `vikingfile`, `mocha`, and `origrid`.
+- **Sandboxed in-app Browser:** Unsupported hosts (such as 1fichier, MEGA, or DataNodes) open inside Scout's isolated browser view with built-in ad/popup filtering, copyable post passwords, and automatic download hand-off back into the extraction pipeline.
+- **Torrent hand-off:** `.torrent` files and `magnet:` links pass cleanly to qBittorrent, Transmission, Deluge, BitTorrent, µTorrent, or your system default.
+
+![Downloads manager](docs/screenshots/downloads.png)
+
+### Local Game Library
+Every extracted download automatically joins your **Library**—and you can add existing folders too. Scout fetches Steam hero art, logos, icons, and developer news/patch notes, picks the right executable using Steam's launch config (with a manual override), tracks play time, and lets you filter by favorites or played games.
+
+![Local Library view](docs/screenshots/library.png)
+
+### Optional Goldberg Emulator (`gbe_fork`)
+An opt-in setting (**off by default**) lets Scout apply [Detanup01/gbe_fork](https://github.com/Detanup01/gbe_fork) to **Clean Steam files** downloads after extraction—verifying GitHub provenance and SHA-256 digests, backing up original `steam_api*.dll` files, generating `steam_appid.txt` and `steam_interfaces.txt`, and offering one-click **Restore original files** at any time.
+
+### Dark & Light Themes
+Designed with accessible OKLCH color tokens and matching native window chrome across **Dark**, **Light**, and **System** themes.
+
+<details>
+<summary>More screenshots (Light theme & Reviews drawer)</summary>
+
+![Scout Store in Light theme](docs/screenshots/store-light.png)
+![Steam Reviews side drawer](docs/screenshots/reviews.png)
+
+</details>
+
+---
+
+## Getting Started
+
+### Option 1: Download the compiled app (Windows x64)
+
+1. Grab the latest release from the [**Releases**](https://github.com/TimeAndLocation/Scout/releases) page:
+   - **Installer:** `Scout-0.9.0-win-x64-setup.exe`
+   - **Portable:** `Scout-0.9.0-win-x64.zip` (extract anywhere and run `Scout.exe`)
+2. Because pre-1.0 binaries are not code-signed, Windows SmartScreen may prompt you on first launch (**More info → Run anyway**).
+3. *(Recommended)* Open **Settings → Sign in** to log in to your `cs.rin.ru` account—download links on the forum are only visible to signed-in members. You can also toggle **Use sample data** in Settings to explore the UI offline without signing in.
+4. *(Optional)* Install [7-Zip](https://www.7-zip.org/) or WinRAR if you want Scout to extract `.rar` archives automatically (Scout bundles `7zip-bin` for `.7z` and `.zip`, but RAR extraction requires an installed 7-Zip or WinRAR).
+
+### Option 2: Run from source
+
+Requires **Node.js 22 or newer** on Windows.
 
 ```bash
-npm install        # also downloads the Electron binary
-npm run dev        # app with hot reload
-npm run typecheck
-npm run build      # production bundle in out/
-npm run dist       # unpacked Windows app in dist/
+git clone https://github.com/TimeAndLocation/Scout.git
+cd Scout
+npm install          # Installs dependencies and downloads the Electron binary
+npm run dev          # Starts Scout with hot reload
 ```
 
-If Electron fails to start with a missing binary error, run `node node_modules/electron/install.js`.
+Useful scripts:
 
-## Layout
-
-```
-src/shared/        Types and the IPC contract used by every process
-src/main/          Electron main process
-  services/steam/  Steam store client (search, details, tags) and build info
-  availability/    Availability checker: service, version matching, providers
-    csrin/         cs.rin.ru browser session, login window, parser and provider
-  downloads/       Downloader, extraction, torrent hand-off and gbe_fork
-  library/         Game library: store, executable pick, launch and play time
-src/preload/       Exposes window.api to the UI
-src/renderer/      React UI (pages, components, styles)
+```bash
+npm run typecheck    # Type-checks main, preload, and renderer
+npm test             # Runs the unit test suite (80+ tests, no Electron needed)
+npm run build        # Production Vite/Electron bundle in out/
+npm run dist         # Unpacked Windows app in dist/win-unpacked/
+npm run dist:release # Builds the Windows zip and NSIS installer in dist/
 ```
 
-All network requests run in the main process. The UI only talks to `window.api`, which is typed in `src/shared/ipc.ts`.
+If Electron reports a missing binary on first launch, run `node node_modules/electron/install.js`.
 
-## Data sources
+---
 
-| What | Where |
+## Documentation
+
+| Guide | What it covers |
 | --- | --- |
-| Grid and search | `store.steampowered.com/search/results` (HTML fragment, parsed with cheerio) |
-| Images and review scores | `api.steampowered.com/IStoreBrowseService/GetItems` |
-| Game page | `store.steampowered.com/api/appdetails` |
-| User reviews | `steamcommunity.com/app/<appid>/homecontent` (HTML, parsed with cheerio). The store's JSON reviews endpoint now redirects to the homepage. |
-| Tags | `store.steampowered.com/tagdata/populartags/english` |
-| Current build ID and branches | `api.steamcmd.net/v1/info/<appid>` |
-| Patch note titles | `ISteamNews/GetNewsForApp` |
-| Library art (hero, cover, icon) | `api.steampowered.com/IStoreBrowseService/GetItems` |
-| Library logo and launch executables | `api.steamcmd.net/v1/info/<appid>` |
-| Library news and updates | `store.steampowered.com/events/ajaxgetpartnereventspageable`, falling back to `ISteamNews/GetNewsForApp` |
-| Forum topics and uploads | `cs.rin.ru/forum/search.php` and `viewtopic.php` in Scout's browser session |
-| gbe_fork releases (only after you turn the emulator setting on) | `api.github.com/repos/Detanup01/gbe_fork/releases/latest` |
+| [**Availability & Forum Checker**](docs/AVAILABILITY.md) | `cs.rin.ru` session handling, adaptive rate scheduler, build grouping, uploader reputation heuristics, Steam version matching, and debugging |
+| [**Downloads, Hosts & Emulator**](docs/DOWNLOADS.md) | Resumable transfers, multi-part archives, all 8 file-host resolvers, DNS-over-HTTPS / ECH mirror handling, in-app browser, torrent hand-off, and `gbe_fork` |
+| [**Local Library**](docs/LIBRARY.md) | Library ingestion, executable ranking and Steam launch options, process/playtime tracking, and Steam art/news feeds |
+| [**Security Policy**](SECURITY.md) | Process sandboxing, extraction safety checks, antivirus false-positive notes, and vulnerability reporting |
+| [**Contributing**](CONTRIBUTING.md) | Architecture overview, coding conventions, test setup, and PR guidelines |
 
-None of these need an API key.
+---
+
+## Architecture Overview
+
+```text
+src/
+├── shared/               Shared TypeScript types, IPC contract, and pure URL/domain helpers
+├── main/                 Electron main process (owns all network calls, sessions, and file I/O)
+│   ├── services/         Settings, cache, HTTP, encrypted DNS (DoH/ECH), and Steam clients
+│   ├── availability/     Availability service, Steam version matcher, mock & cs.rin.ru providers
+│   ├── downloads/        Transfer manager, resume logic, archive extractor, host resolvers,
+│   │                     in-app browser policy, torrent detection, and gbe_fork integration
+│   └── library/          Library store, folder sizing, executable selection, and launcher
+├── preload/              Exposes the typed window.api bridge to the renderer
+└── renderer/             React + TypeScript UI (pages, components, OKLCH stylesheets)
+tests/                    Fast Node unit tests for pure parsers, matchers, resolvers, and planners
+```
+
+All network traffic runs exclusively in the main process. The renderer is sandboxed (`contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`) and communicates only through the typed `window.api` bridge defined in [`src/shared/ipc.ts`](src/shared/ipc.ts).
+
+## Data Sources
+
+Scout queries public endpoints directly—no Steam API keys or third-party backend servers are needed:
+
+| Data | Source |
+| --- | --- |
+| Store grid & search | `store.steampowered.com/search/results` |
+| Game banners, icons & review scores | `api.steampowered.com/IStoreBrowseService/GetItems` |
+| Store details & requirements | `store.steampowered.com/api/appdetails` |
+| User reviews | `steamcommunity.com/app/<appid>/homecontent` |
+| Popular tags | `store.steampowered.com/tagdata/populartags/english` |
+| Live build IDs, branches, logos & launch config | `api.steamcmd.net/v1/info/<appid>` |
+| Developer news & patch notes | `store.steampowered.com/events/ajaxgetpartnereventspageable` (fallback: `ISteamNews/GetNewsForApp`) |
+| Forum topics & uploads | `cs.rin.ru/forum/search.php` and `viewtopic.php` (via Scout's `persist:csrin` session) |
+| Goldberg emulator *(opt-in only)* | `api.github.com/repos/Detanup01/gbe_fork/releases/latest` |
+
+---
+
+## Road to 1.0
+
+Scout is already usable end-to-end, but a few rough edges remain before calling it `1.0.0`:
+
+- **Custom application icon** (currently uses the default Electron executable icon on Windows).
+- **Broader platform support** (macOS and Linux packaging/testing; currently built and tested on Windows x64).
+- **Parser & host hardening** across non-English forum locales, custom themes, and evolving file-host markup.
+- **Auto-update support** and code-signed release builds.
+
+## Disclaimer
+
+Scout is an independent desktop utility that indexes public Steam metadata and reads forum threads on your behalf. It does **not** host, distribute, scan, or vouch for any third-party files. A Steam build match or uploader history badge is informational—never a guarantee of file safety or availability. Please support developers when you can, and follow the laws of your jurisdiction.
+
+## License
+
+Released under the [MIT License](LICENSE).
