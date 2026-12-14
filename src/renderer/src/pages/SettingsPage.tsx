@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Monitor, Moon, Sun } from 'lucide-react'
-import type { ThemePreference } from '@shared/types'
+import { Check, ExternalLink, Monitor, Moon, Sun } from 'lucide-react'
+import type { AccentName, ThemePreference, ToneName } from '@shared/types'
+import { ACCENT_NAMES, ACCENTS, lightAccentLightness, TONE_NAMES, TONES } from '@shared/theme'
 import type { EmulatorRelease } from '@shared/types'
 import { api, errorInfo, type ErrorInfo } from '@renderer/lib/api'
 
@@ -26,6 +27,126 @@ const REGIONS: Array<[string, string]> = [
   ['jp', 'Japan'],
   ['in', 'India']
 ]
+
+/** One swatch per accent preset, drawn in the colour it gives the current theme. */
+function AccentPicker({ value, onChange }: { value: AccentName; onChange(value: AccentName): void }): ReactNode {
+  const { resolvedTheme } = useSettings()
+  return (
+    <div className="swatches" role="radiogroup" aria-label="Accent colour">
+      {ACCENT_NAMES.map((name) => {
+        const preset = ACCENTS[name]
+        const { h, c } = resolvedTheme === 'light' ? preset.light : preset.dark
+        const l = resolvedTheme === 'light' ? lightAccentLightness(preset.light) : 0.77
+        const checked = name === value
+        return (
+          <button
+            key={name}
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            aria-label={preset.label}
+            data-tip={preset.label}
+            className="swatch"
+            style={{ background: `oklch(${l} ${c} ${h})` }}
+            onClick={() => onChange(name)}
+          >
+            {checked && <Check size={14} strokeWidth={3} aria-hidden />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function AppearanceSettings(): ReactNode {
+  const { settings, resolvedTheme, update } = useSettings()
+  return (
+    <>
+      <div className="setting">
+        <div className="label">
+          <strong>Theme</strong>
+          <p>{settings.theme === 'system' ? 'Following your Windows setting.' : 'Dark, light, or follow your Windows setting.'}</p>
+        </div>
+        <div className="control">
+          <Segmented<ThemePreference>
+            label="Theme"
+            value={settings.theme}
+            onChange={(theme) => void update({ theme })}
+            options={[
+              { value: 'dark', label: 'Dark', icon: <Moon size={14} /> },
+              { value: 'light', label: 'Light', icon: <Sun size={14} /> },
+              { value: 'system', label: 'System', icon: <Monitor size={14} /> }
+            ]}
+          />
+        </div>
+      </div>
+      <div className="setting">
+        <div className="label">
+          <strong>Accent colour</strong>
+          <p>Buttons, links, selection and progress bars.</p>
+        </div>
+        <div className="control">
+          <AccentPicker value={settings.accent} onChange={(accent) => void update({ accent })} />
+        </div>
+      </div>
+      <div className="setting">
+        <div className="label">
+          <strong>Tone</strong>
+          <p>The tint of backgrounds, borders and grey text. Warm graphite, cool slate, or plain grey.</p>
+        </div>
+        <div className="control">
+          <Segmented<ToneName>
+            label="Tone"
+            value={settings.tone}
+            onChange={(tone) => void update({ tone })}
+            options={TONE_NAMES.map((tone) => ({ value: tone, label: TONES[tone].label }))}
+          />
+        </div>
+      </div>
+      <div className="setting">
+        <div className="label">
+          <strong>Pure black</strong>
+          <p>
+            True black backgrounds, which suit OLED screens.
+            {resolvedTheme === 'light' && ' Only applies to the dark theme.'}
+          </p>
+        </div>
+        <div className="control">
+          <Switch label="Pure black" checked={settings.pureBlack} onChange={(pureBlack) => void update({ pureBlack })} />
+        </div>
+      </div>
+      <div className="setting">
+        <div className="label">
+          <strong>High contrast</strong>
+          <p>Brighter secondary text and stronger borders.</p>
+        </div>
+        <div className="control">
+          <Switch label="High contrast" checked={settings.highContrast} onChange={(highContrast) => void update({ highContrast })} />
+        </div>
+      </div>
+      <div className="setting">
+        <div className="label">
+          <strong>Colour game pages from their art</strong>
+          <p>Each game's page takes its accent from the main colour of its header image. Greyscale art keeps your accent.</p>
+        </div>
+        <div className="control">
+          <Switch label="Colour game pages from their art" checked={settings.gameTint} onChange={(gameTint) => void update({ gameTint })} />
+        </div>
+      </div>
+      {api.supportsMica && (
+        <div className="setting">
+          <div className="label">
+            <strong>Translucent window</strong>
+            <p>Lets your desktop wallpaper tint the sidebar and title bar through Windows 11's Mica effect.</p>
+          </div>
+          <div className="control">
+            <Switch label="Translucent window" checked={settings.mica} onChange={(mica) => void update({ mica })} />
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
 
 const SECTIONS: Array<[string, string]> = [
   ['settings-appearance', 'Appearance'],
@@ -377,24 +498,7 @@ export function SettingsPage(): ReactNode {
       <div className="settings-body">
       <section className="settings-group" id="settings-appearance">
         <h2>Appearance</h2>
-        <div className="setting">
-          <div className="label">
-            <strong>Theme</strong>
-            <p>{settings.theme === 'system' ? 'Following your Windows setting.' : 'Dark, light, or follow your Windows setting.'}</p>
-          </div>
-          <div className="control">
-            <Segmented<ThemePreference>
-              label="Theme"
-              value={settings.theme}
-              onChange={(theme) => void update({ theme })}
-              options={[
-                { value: 'dark', label: 'Dark', icon: <Moon size={14} /> },
-                { value: 'light', label: 'Light', icon: <Sun size={14} /> },
-                { value: 'system', label: 'System', icon: <Monitor size={14} /> }
-              ]}
-            />
-          </div>
-        </div>
+        <AppearanceSettings />
       </section>
 
       <section className="settings-group" id="settings-checker">

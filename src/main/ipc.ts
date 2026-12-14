@@ -46,6 +46,8 @@ import {
   stopGame
 } from './library/store'
 import { gameNews } from './services/steam/library'
+import { artColor } from './services/steam/artColor'
+import { ACCENT_NAMES, TONE_NAMES } from '@shared/theme'
 import { getSettings, updateSettings } from './services/settings'
 import { getBuildInfo } from './services/steam/buildInfo'
 import { getReviews } from './services/steam/reviews'
@@ -79,6 +81,12 @@ function settingsPatch(raw: Partial<Settings>): Partial<Settings> {
   const patch: Partial<Settings> = {}
   if (!raw || typeof raw !== 'object') return patch
   if (raw.theme === 'dark' || raw.theme === 'light' || raw.theme === 'system') patch.theme = raw.theme
+  if (typeof raw.accent === 'string' && ACCENT_NAMES.includes(raw.accent)) patch.accent = raw.accent
+  if (typeof raw.tone === 'string' && TONE_NAMES.includes(raw.tone)) patch.tone = raw.tone
+  if (typeof raw.pureBlack === 'boolean') patch.pureBlack = raw.pureBlack
+  if (typeof raw.highContrast === 'boolean') patch.highContrast = raw.highContrast
+  if (typeof raw.gameTint === 'boolean') patch.gameTint = raw.gameTint
+  if (typeof raw.mica === 'boolean') patch.mica = raw.mica
   if (typeof raw.region === 'string' && /^[a-z]{2}$/.test(raw.region)) patch.region = raw.region
   if (typeof raw.showAdultContent === 'boolean') patch.showAdultContent = raw.showAdultContent
   if (typeof raw.useMockAvailability === 'boolean') patch.useMockAvailability = raw.useMockAvailability
@@ -114,6 +122,7 @@ export function registerIpc(): void {
   handle(IPC.steamNews, (_e, value: number, offset?: number) =>
     gameNews(appId(value), Number.isSafeInteger(offset) && offset! > 0 ? offset : 0)
   )
+  handle(IPC.steamArtColor, (_e, url: string) => artColor(url))
 
   handle(IPC.availabilityCheckGame, (e, requestId: string, game: { appId: number; name: string; maxPages?: number }) =>
     availability.checkGame(requestId, { ...game, maxPages: validMaxPages(game?.maxPages) }, e.sender)

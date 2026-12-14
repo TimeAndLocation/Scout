@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, ExternalLink, MessagesSquare } from 'lucide-react'
-import { DEFAULT_SCAN_DEPTH, type ForumTopic, type GameDetails, type GameSummary, type ScanDepth } from '@shared/types'
+import { DEFAULT_SCAN_DEPTH, type ArtColor, type ForumTopic, type GameDetails, type GameSummary, type ScanDepth } from '@shared/types'
+import { lightAccentLightness, tintChroma } from '@shared/theme'
 import { api, errorInfo } from '@renderer/lib/api'
 import { decodeEntities, formatNumber, reviewBand } from '@renderer/lib/format'
 import { useSettings } from '@renderer/lib/settings'
@@ -16,6 +17,35 @@ import { SteamErrorState } from '@renderer/components/ui'
 
 function platformList(p: GameDetails['platforms']): string {
   return [p.windows && 'Windows', p.mac && 'macOS', p.linux && 'Linux'].filter(Boolean).join(', ')
+}
+
+/**
+ * The game page's accent, taken from the header art. Returns the CSS variables
+ * .game-tint reads, or undefined to keep the app's own accent.
+ */
+function useArtTint(url: string | undefined): CSSProperties | undefined {
+  const { settings } = useSettings()
+  const color = useQuery({
+    queryKey: ['art-color', url],
+    queryFn: () => api.steam.artColor(url!),
+    enabled: settings.gameTint && !!url,
+    staleTime: Infinity,
+    retry: false
+  })
+  if (!settings.gameTint || !color.data) return undefined
+  return tintVars(color.data)
+}
+
+function tintVars({ h, c }: ArtColor): CSSProperties {
+  const dark = tintChroma(c)
+  const light = { h, c: dark + 0.01 }
+  return {
+    '--ah': h,
+    '--ac': dark,
+    '--ahl': light.h,
+    '--acl': light.c,
+    '--all': lightAccentLightness(light)
+  } as CSSProperties
 }
 
 /**
@@ -148,6 +178,7 @@ export function GamePage(): ReactNode {
   const d = details.data
   const name = d?.name ?? summary?.name ?? ''
   useSetCrumb(name || (details.isError ? `App ${appId}` : ''))
+  const tint = useArtTint(d?.headerImage ?? summary?.headerImage)
 
   const runGame = (depth: ScanDepth = scanDepth): void => {
     setScanDepth(depth)
@@ -184,7 +215,7 @@ export function GamePage(): ReactNode {
   const checkLabel = check.state.status === 'done' ? 'Check again' : 'Check availability'
 
   return (
-    <div>
+    <div className={tint ? 'game-tint' : undefined} style={tint}>
       <StickyHeader watch={actionBarRef} image={d?.headerImage ?? summary?.headerImage} name={name}>
         <CheckAvailabilityButton label={checkLabel} running={running} disabled={!name} quiet={hasBuilds} depth={scanDepth} onCheck={runGame} />
       </StickyHeader>

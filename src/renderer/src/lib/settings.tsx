@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { DEFAULT_SETTINGS, type Settings } from '@shared/types'
+import { ACCENTS, lightAccentLightness, TONES } from '@shared/theme'
 import { api } from './api'
 
 interface SettingsContextValue {
@@ -36,6 +37,32 @@ export function SettingsProvider({ children }: { children: ReactNode }): ReactNo
   useEffect(() => {
     document.documentElement.dataset.theme = resolvedTheme
   }, [resolvedTheme, systemIsDark])
+
+  const accent = settings?.accent
+  const tone = settings?.tone
+  useEffect(() => {
+    const root = document.documentElement
+    const a = ACCENTS[accent ?? 'amber'] ?? ACCENTS.amber
+    const t = TONES[tone ?? 'warm'] ?? TONES.warm
+    root.style.setProperty('--nh', String(t.hue))
+    root.style.setProperty('--nc', String(t.chroma))
+    root.style.setProperty('--ah', String(a.dark.h))
+    root.style.setProperty('--ac', String(a.dark.c))
+    root.style.setProperty('--ahl', String(a.light.h))
+    root.style.setProperty('--acl', String(a.light.c))
+    root.style.setProperty('--all', String(lightAccentLightness(a.light)))
+  }, [accent, tone])
+
+  const pureBlack = settings?.pureBlack
+  const highContrast = settings?.highContrast
+  const mica = settings?.mica
+  useEffect(() => {
+    const root = document.documentElement
+    root.toggleAttribute('data-black', !!pureBlack)
+    if (highContrast) root.dataset.contrast = 'more'
+    else delete root.dataset.contrast
+    root.toggleAttribute('data-mica', !!mica && api.supportsMica)
+  }, [pureBlack, highContrast, mica])
 
   const update = useCallback(async (patch: Partial<Settings>) => {
     setSettings((s) => (s ? { ...s, ...patch } : s)) // optimistic

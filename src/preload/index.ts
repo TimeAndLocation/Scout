@@ -12,13 +12,15 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
 
 const api: AppApi = {
   platform: process.platform,
+  supportsMica: process.platform === 'win32' && Number(process.getSystemVersion().split('.')[2]) >= 22621,
   steam: {
     browse: (query, start) => invoke(IPC.steamBrowse, query, start),
     details: (appId) => invoke(IPC.steamDetails, appId),
     tags: () => invoke(IPC.steamTags),
     buildInfo: (appId) => invoke(IPC.steamBuildInfo, appId),
     reviews: (appId, sort, cursor, filter) => invoke(IPC.steamReviews, appId, sort, cursor, filter),
-    news: (appId, offset) => invoke(IPC.steamNews, appId, offset)
+    news: (appId, offset) => invoke(IPC.steamNews, appId, offset),
+    artColor: (url) => invoke(IPC.steamArtColor, url)
   },
   availability: {
     checkGame: (requestId, game) => invoke(IPC.availabilityCheckGame, requestId, game),

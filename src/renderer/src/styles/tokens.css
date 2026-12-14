@@ -1,7 +1,13 @@
 /*
- * Design tokens. Warm graphite neutrals, one amber accent.
- * --bg is the window chrome (title bar + sidebar) and must match the
- * titleBarOverlay colours in src/main/index.ts.
+ * Design tokens. Neutrals and the accent are built from a few numbers that the
+ * Appearance settings change (see src/shared/theme.ts):
+ *   --nh, --nc    hue of every neutral, and a multiplier on its small chroma
+ *   --ah, --ac    accent hue and chroma in the dark theme (lightness is fixed)
+ *   --ahl, --acl  accent hue and chroma in the light theme
+ *   --all         accent lightness in the light theme, picked per hue for contrast
+ * The defaults below are warm graphite with amber. --bg is the window chrome
+ * (title bar + sidebar) and must match chromeColors() in src/shared/theme.ts,
+ * which colours the title bar overlay.
  */
 
 :root {
@@ -33,29 +39,30 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1); /* ease-out-quint */
   --dur-fast: 140ms;
   --dur: 200ms;
+
+  --nh: 70;
+  --nc: 1;
+  --ah: 62;
+  --ac: 0.15;
+  --ahl: 48;
+  --acl: 0.165;
+  --all: 0.555;
 }
 
 :root,
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --bg: oklch(0.17 0.006 70);
-  --surface: oklch(0.205 0.007 70);
-  --surface-2: oklch(0.24 0.008 70);
-  --surface-3: oklch(0.28 0.009 70);
-  --border: oklch(0.29 0.008 70);
-  --border-strong: oklch(0.37 0.009 70);
+  --bg: oklch(0.17 calc(0.006 * var(--nc)) var(--nh));
+  --surface: oklch(0.205 calc(0.007 * var(--nc)) var(--nh));
+  --surface-2: oklch(0.24 calc(0.008 * var(--nc)) var(--nh));
+  --surface-3: oklch(0.28 calc(0.009 * var(--nc)) var(--nh));
+  --border: oklch(0.29 calc(0.008 * var(--nc)) var(--nh));
+  --border-strong: oklch(0.37 calc(0.009 * var(--nc)) var(--nh));
 
-  --text: oklch(0.95 0.005 80);
-  --text-2: oklch(0.75 0.008 75);
-  --text-3: oklch(0.67 0.008 75);
-
-  --accent: oklch(0.77 0.15 62);
-  --accent-hover: oklch(0.82 0.14 64);
-  --accent-ink: oklch(0.22 0.04 60);
-  --accent-soft: oklch(0.77 0.15 62 / 0.14);
-  --accent-soft-hover: oklch(0.77 0.15 62 / 0.22);
-  --accent-text: oklch(0.82 0.13 64);
+  --text: oklch(0.95 calc(0.005 * var(--nc)) calc(var(--nh) + 10));
+  --text-2: oklch(0.75 calc(0.008 * var(--nc)) calc(var(--nh) + 5));
+  --text-3: oklch(0.67 calc(0.008 * var(--nc)) calc(var(--nh) + 5));
 
   --success: oklch(0.77 0.15 152);
   --success-soft: oklch(0.77 0.15 152 / 0.14);
@@ -72,45 +79,55 @@
   --info-soft: oklch(0.76 0.1 240 / 0.14);
   --info-ink: oklch(0.2 0.04 240);
 
-  --scrim: oklch(0.08 0.01 70 / 0.55);
-  --shadow-pop: 0 16px 40px oklch(0.05 0.01 70 / 0.5), 0 0 0 1px var(--border);
-  --img-placeholder: oklch(0.25 0.008 70);
-  --shimmer: oklch(0.34 0.01 70);
-  --hover: oklch(0.95 0.005 80 / 0.05);
-  --track: oklch(0.34 0.009 70);
-  --knob-off: oklch(0.72 0.008 75);
-  --knob-on: oklch(0.99 0.004 80);
+  --scrim: oklch(0.08 calc(0.01 * var(--nc)) var(--nh) / 0.55);
+  --shadow-pop: 0 16px 40px oklch(0.05 calc(0.01 * var(--nc)) var(--nh) / 0.5), 0 0 0 1px var(--border);
+  --img-placeholder: oklch(0.25 calc(0.008 * var(--nc)) var(--nh));
+  --shimmer: oklch(0.34 calc(0.01 * var(--nc)) var(--nh));
+  --hover: oklch(0.95 calc(0.005 * var(--nc)) calc(var(--nh) + 10) / 0.05);
+  --track: oklch(0.34 calc(0.009 * var(--nc)) var(--nh));
+  --knob-off: oklch(0.72 calc(0.008 * var(--nc)) calc(var(--nh) + 5));
+  --knob-on: oklch(0.99 calc(0.004 * var(--nc)) calc(var(--nh) + 10));
   /* Off switch outline: 3:1 against --surface. */
-  --switch-edge: oklch(0.56 0.008 75);
+  --switch-edge: oklch(0.56 calc(0.008 * var(--nc)) calc(var(--nh) + 5));
 
   /* Tooltips float on a raised surface lighter than any button, with a shadow and no frame. */
-  --tip-bg: oklch(0.34 0.01 70);
-  --tip-text: oklch(0.97 0.004 80);
-  --tip-shadow: 0 4px 12px oklch(0.05 0.01 70 / 0.45), 0 1px 2px oklch(0.05 0.01 70 / 0.3);
+  --tip-bg: oklch(0.34 calc(0.01 * var(--nc)) var(--nh));
+  --tip-text: oklch(0.97 calc(0.004 * var(--nc)) calc(var(--nh) + 10));
+  --tip-shadow: 0 4px 12px oklch(0.05 calc(0.01 * var(--nc)) var(--nh) / 0.45), 0 1px 2px oklch(0.05 calc(0.01 * var(--nc)) var(--nh) / 0.3);
+
+  /* Behind the title bar and sidebar. Transparent with Mica, so the backdrop shows. */
+  --chrome: var(--bg);
+}
+
+/*
+ * Accent tokens. .game-tint repeats them so a game page that sets its own
+ * --ah/--ac (and light-theme values) gets its whole accent recomputed.
+ */
+:root,
+.game-tint {
+  --accent: oklch(0.77 var(--ac) var(--ah));
+  --accent-hover: oklch(0.82 calc(var(--ac) - 0.01) calc(var(--ah) + 2));
+  --accent-ink: oklch(0.22 0.04 var(--ah));
+  --accent-soft: oklch(0.77 var(--ac) var(--ah) / 0.14);
+  --accent-soft-hover: oklch(0.77 var(--ac) var(--ah) / 0.22);
+  --accent-text: oklch(0.82 calc(var(--ac) - 0.02) calc(var(--ah) + 2));
 }
 
 :root[data-theme='light'] {
   color-scheme: light;
 
-  --bg: oklch(0.965 0.004 80);
-  --surface: oklch(0.993 0.002 80);
-  --surface-2: oklch(0.965 0.004 80);
-  --surface-3: oklch(0.93 0.006 78);
-  --border: oklch(0.9 0.006 78);
-  --border-strong: oklch(0.82 0.008 75);
+  --bg: oklch(0.965 calc(0.004 * var(--nc)) calc(var(--nh) + 10));
+  --surface: oklch(0.993 calc(0.002 * var(--nc)) calc(var(--nh) + 10));
+  --surface-2: oklch(0.965 calc(0.004 * var(--nc)) calc(var(--nh) + 10));
+  --surface-3: oklch(0.93 calc(0.006 * var(--nc)) calc(var(--nh) + 8));
+  --border: oklch(0.9 calc(0.006 * var(--nc)) calc(var(--nh) + 8));
+  --border-strong: oklch(0.82 calc(0.008 * var(--nc)) calc(var(--nh) + 5));
 
-  --text: oklch(0.22 0.01 70);
-  --text-2: oklch(0.42 0.01 72);
-  --text-3: oklch(0.455 0.01 74);
+  --text: oklch(0.22 calc(0.01 * var(--nc)) var(--nh));
+  --text-2: oklch(0.42 calc(0.01 * var(--nc)) calc(var(--nh) + 2));
+  --text-3: oklch(0.455 calc(0.01 * var(--nc)) calc(var(--nh) + 4));
 
   /* Every text/fill pair below reaches 4.5:1 on --surface, --bg and its own soft tint. */
-  --accent: oklch(0.555 0.165 48);
-  --accent-hover: oklch(0.51 0.155 46);
-  --accent-ink: oklch(1 0 0);
-  --accent-soft: oklch(0.555 0.165 48 / 0.12);
-  --accent-soft-hover: oklch(0.555 0.165 48 / 0.18);
-  --accent-text: oklch(0.52 0.15 48);
-
   --success: oklch(0.5 0.13 152);
   --success-soft: oklch(0.6 0.14 152 / 0.13);
   --success-ink: oklch(1 0 0);
@@ -125,17 +142,65 @@
   --info-soft: oklch(0.6 0.12 245 / 0.12);
   --info-ink: oklch(0.99 0.01 245);
 
-  --shadow-pop: 0 16px 40px oklch(0.3 0.02 70 / 0.16), 0 0 0 1px var(--border);
-  --scrim: oklch(0.3 0.02 70 / 0.22);
-  --img-placeholder: oklch(0.93 0.006 78);
-  --shimmer: oklch(0.985 0.003 80);
-  --hover: oklch(0.22 0.01 70 / 0.045);
-  --track: oklch(0.86 0.008 76);
-  --knob-off: oklch(0.99 0.002 80);
-  --knob-on: oklch(0.99 0.004 80);
-  --switch-edge: oklch(0.6 0.01 75);
+  --shadow-pop: 0 16px 40px oklch(0.3 calc(0.02 * var(--nc)) var(--nh) / 0.16), 0 0 0 1px var(--border);
+  --scrim: oklch(0.3 calc(0.02 * var(--nc)) var(--nh) / 0.22);
+  --img-placeholder: oklch(0.93 calc(0.006 * var(--nc)) calc(var(--nh) + 8));
+  --shimmer: oklch(0.985 calc(0.003 * var(--nc)) calc(var(--nh) + 10));
+  --hover: oklch(0.22 calc(0.01 * var(--nc)) var(--nh) / 0.045);
+  --track: oklch(0.86 calc(0.008 * var(--nc)) calc(var(--nh) + 6));
+  --knob-off: oklch(0.99 calc(0.002 * var(--nc)) calc(var(--nh) + 10));
+  --knob-on: oklch(0.99 calc(0.004 * var(--nc)) calc(var(--nh) + 10));
+  --switch-edge: oklch(0.6 calc(0.01 * var(--nc)) calc(var(--nh) + 5));
 
-  --tip-bg: oklch(0.26 0.01 70);
-  --tip-text: oklch(0.97 0.004 80);
-  --tip-shadow: 0 4px 12px oklch(0.3 0.02 70 / 0.22), 0 1px 2px oklch(0.3 0.02 70 / 0.16);
+  --tip-bg: oklch(0.26 calc(0.01 * var(--nc)) var(--nh));
+  --tip-text: oklch(0.97 calc(0.004 * var(--nc)) calc(var(--nh) + 10));
+  --tip-shadow: 0 4px 12px oklch(0.3 calc(0.02 * var(--nc)) var(--nh) / 0.22), 0 1px 2px oklch(0.3 calc(0.02 * var(--nc)) var(--nh) / 0.16);
+}
+
+/* --all is picked per hue so white on the fill and --accent-text both reach 4.6:1. */
+:root[data-theme='light'],
+:root[data-theme='light'] .game-tint {
+  --accent: oklch(var(--all) var(--acl) var(--ahl));
+  --accent-hover: oklch(calc(var(--all) - 0.045) calc(var(--acl) - 0.01) calc(var(--ahl) - 2));
+  --accent-ink: oklch(1 0 0);
+  --accent-soft: oklch(var(--all) var(--acl) var(--ahl) / 0.12);
+  --accent-soft-hover: oklch(var(--all) var(--acl) var(--ahl) / 0.18);
+  --accent-text: oklch(calc(var(--all) - 0.035) calc(var(--acl) - 0.015) var(--ahl));
+}
+
+/* Pure black: true black chrome and content for OLED screens. Dark theme only. */
+:root[data-theme='dark'][data-black] {
+  --bg: oklch(0 0 0);
+  --surface: oklch(0 0 0);
+  --surface-2: oklch(0.17 calc(0.006 * var(--nc)) var(--nh));
+  --surface-3: oklch(0.21 calc(0.008 * var(--nc)) var(--nh));
+  --border: oklch(0.25 calc(0.008 * var(--nc)) var(--nh));
+  --border-strong: oklch(0.34 calc(0.009 * var(--nc)) var(--nh));
+  --img-placeholder: oklch(0.15 calc(0.006 * var(--nc)) var(--nh));
+  --shimmer: oklch(0.23 calc(0.008 * var(--nc)) var(--nh));
+  --track: oklch(0.3 calc(0.009 * var(--nc)) var(--nh));
+  --tip-bg: oklch(0.3 calc(0.01 * var(--nc)) var(--nh));
+}
+
+/* High contrast: brighter secondary text and borders you can always see. */
+:root[data-theme='dark'][data-contrast='more'] {
+  --text: oklch(0.99 0 0);
+  --text-2: oklch(0.88 calc(0.006 * var(--nc)) calc(var(--nh) + 5));
+  --text-3: oklch(0.82 calc(0.006 * var(--nc)) calc(var(--nh) + 5));
+  --border: oklch(0.46 calc(0.008 * var(--nc)) var(--nh));
+  --border-strong: oklch(0.6 calc(0.009 * var(--nc)) var(--nh));
+  --switch-edge: oklch(0.72 calc(0.008 * var(--nc)) calc(var(--nh) + 5));
+}
+
+:root[data-theme='light'][data-contrast='more'] {
+  --text: oklch(0.12 0 0);
+  --text-2: oklch(0.28 calc(0.01 * var(--nc)) calc(var(--nh) + 2));
+  --text-3: oklch(0.32 calc(0.01 * var(--nc)) calc(var(--nh) + 4));
+  --border: oklch(0.7 calc(0.008 * var(--nc)) calc(var(--nh) + 8));
+  --border-strong: oklch(0.52 calc(0.01 * var(--nc)) calc(var(--nh) + 5));
+  --switch-edge: oklch(0.45 calc(0.01 * var(--nc)) calc(var(--nh) + 5));
+}
+
+:root[data-mica] {
+  --chrome: transparent;
 }

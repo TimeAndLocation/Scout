@@ -7,6 +7,12 @@
 
 export type ThemePreference = 'dark' | 'light' | 'system'
 
+/** Accent colour presets. Values live in shared/theme.ts. */
+export type AccentName = 'amber' | 'rose' | 'violet' | 'blue' | 'teal' | 'lime'
+
+/** Tint of the greys: warm graphite, cool slate, or no tint. */
+export type ToneName = 'warm' | 'cool' | 'neutral'
+
 /** 'ask', 'system', or the id of a detected client such as 'qbittorrent'. */
 export type TorrentClientChoice = string
 
@@ -21,6 +27,16 @@ export interface Settings {
   /** Delete downloaded archives once they extracted successfully. */
   deleteArchives: boolean
   theme: ThemePreference
+  accent: AccentName
+  tone: ToneName
+  /** Dark theme only: true black window and content backgrounds, for OLED screens. */
+  pureBlack: boolean
+  /** Brighter text and stronger borders, in both themes. */
+  highContrast: boolean
+  /** Recolour a game's page with the main hue of its header art. */
+  gameTint: boolean
+  /** Windows 11 Mica backdrop behind the sidebar and title bar. */
+  mica: boolean
   /** Steam store country code, controls which games are listed. */
   region: string
   /**
@@ -48,6 +64,12 @@ export const DEFAULT_SETTINGS: Settings = {
   hideEmulatorNotice: false,
   deleteArchives: true,
   theme: 'dark',
+  accent: 'amber',
+  tone: 'warm',
+  pureBlack: false,
+  highContrast: false,
+  gameTint: true,
+  mica: false,
   region: 'us',
   showAdultContent: false,
   useMockAvailability: false,
@@ -57,6 +79,12 @@ export const DEFAULT_SETTINGS: Settings = {
 // ---------------------------------------------------------------------------
 // Steam
 // ---------------------------------------------------------------------------
+
+/** The main colour of a game's art, as OKLCH hue (degrees) and chroma. */
+export interface ArtColor {
+  h: number
+  c: number
+}
 
 export interface Platforms {
   windows: boolean

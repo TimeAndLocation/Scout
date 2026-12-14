@@ -2,6 +2,7 @@ import type {
   AuthStatus,
   AvailabilityProgress,
   AvailabilityResult,
+  ArtColor,
   AvailabilitySummary,
   BrowsePage,
   BrowseQuery,
@@ -34,6 +35,7 @@ export const IPC = {
   steamBuildInfo: 'steam:build-info',
   steamReviews: 'steam:reviews',
   steamNews: 'steam:news',
+  steamArtColor: 'steam:art-color',
 
   availabilityCheckGame: 'availability:check-game',
   availabilityCheckTopic: 'availability:check-topic',
@@ -122,6 +124,8 @@ export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: Serialize
 /** The API exposed on `window.api` by the preload script. */
 export interface AppApi {
   platform: string
+  /** Windows 11 22H2 or later, where the Mica backdrop works. */
+  supportsMica: boolean
   steam: {
     browse(query: BrowseQuery, start: number): Promise<BrowsePage>
     details(appId: number): Promise<GameDetails>
@@ -130,6 +134,8 @@ export interface AppApi {
     reviews(appId: number, sort: ReviewSort, cursor?: string | null, filter?: ReviewFilter): Promise<ReviewsPage>
     /** Announcements and updates, as the Steam library lists them. */
     news(appId: number, offset?: number): Promise<GameNewsPage>
+    /** Main hue of a Steam image, or null for art with too little colour. Only Steam CDN URLs. */
+    artColor(url: string): Promise<ArtColor | null>
   }
   availability: {
     checkGame(requestId: string, game: { appId: number; name: string; maxPages?: number }): Promise<AvailabilityResult>

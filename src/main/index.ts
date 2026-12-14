@@ -1,5 +1,8 @@
 import { app, BrowserWindow, nativeTheme, shell } from 'electron'
 import { join } from 'node:path'
+import { release } from 'node:os'
+import { chromeColors } from '@shared/theme'
+import type { Settings } from '@shared/types'
 import { registerIpc } from './ipc'
 import { listDownloads, loadDownloads } from './downloads/manager'
 import { loadLibrary } from './library/store'
@@ -9,26 +12,35 @@ import { getSettings, loadSettings, onSettingsChange } from './services/settings
 // QUIC would send host names in the clear. See services/dns.ts.
 disableQuic()
 
-// Title bar overlay colours must match --bg in src/renderer/src/styles/tokens.css.
-const CHROME = {
-  dark: { color: '#110f0d', symbolColor: '#aeaaa5' },
-  light: { color: '#f5f3f0', symbolColor: '#67635d' }
-}
 const TITLEBAR_HEIGHT = 44
+const TRANSPARENT = '#00000000'
+
+// Mica needs Windows 11 22H2 (build 22621) or later.
+const MICA_SUPPORTED = process.platform === 'win32' && Number(release().split('.')[2]) >= 22621
 
 let mainWindow: BrowserWindow | null = null
 
+function useMica(): boolean {
+  return MICA_SUPPORTED && getSettings().mica
+}
+
+/** Title bar overlay colours. They match --bg in tokens.css, or let Mica show through. */
 function chrome(): { color: string; symbolColor: string } {
-  return nativeTheme.shouldUseDarkColors ? CHROME.dark : CHROME.light
+  const s = getSettings()
+  const colours = chromeColors({ dark: nativeTheme.shouldUseDarkColors, tone: s.tone, pureBlack: s.pureBlack, highContrast: s.highContrast })
+  return useMica() ? { ...colours, color: TRANSPARENT } : colours
 }
 
 function applyTheme(): void {
   nativeTheme.themeSource = getSettings().theme
-  if (mainWindow && !mainWindow.isDestroyed() && process.platform !== 'darwin') {
-    mainWindow.setTitleBarOverlay({ ...chrome(), height: TITLEBAR_HEIGHT })
-  }
-  mainWindow?.setBackgroundColor(chrome().color)
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (process.platform !== 'darwin') mainWindow.setTitleBarOverlay({ ...chrome(), height: TITLEBAR_HEIGHT })
+  if (MICA_SUPPORTED) mainWindow.setBackgroundMaterial(useMica() ? 'mica' : 'none')
+  mainWindow.setBackgroundColor(chrome().color)
 }
+
+/** Settings that change the title bar or the window backdrop. */
+const CHROME_KEYS: Array<keyof Settings> = ['theme', 'tone', 'pureBlack', 'highContrast', 'mica']
 
 function createWindow(): void {
   nativeTheme.themeSource = getSettings().theme
@@ -41,6 +53,7 @@ function createWindow(): void {
     show: false,
     title: 'Scout',
     backgroundColor: chrome().color,
+    ...(useMica() ? { backgroundMaterial: 'mica' as const } : {}),
     titleBarStyle: 'hidden',
     ...(process.platform !== 'darwin' ? { titleBarOverlay: { ...chrome(), height: TITLEBAR_HEIGHT } } : {}),
     trafficLightPosition: { x: 16, y: 14 },
@@ -87,7 +100,7 @@ app.whenReady().then(() => {
   loadLibrary(listDownloads())
   registerIpc()
   onSettingsChange((next, prev) => {
-    if (next.theme !== prev.theme) applyTheme()
+    if (CHROME_KEYS.some((key) => next[key] !== prev[key])) applyTheme()
   })
   nativeTheme.on('updated', applyTheme)
   createWindow()
