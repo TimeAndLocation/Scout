@@ -13,6 +13,10 @@ export type AccentName = 'amber' | 'rose' | 'violet' | 'blue' | 'teal' | 'lime'
 /** Tint of the greys: warm graphite, cool slate, or no tint. */
 export type ToneName = 'warm' | 'cool' | 'neutral'
 
+/** Zoom steps for the whole window, smallest first. 1 is the default. */
+export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25] as const
+export type UiScale = (typeof UI_SCALES)[number]
+
 /** 'ask', 'system', or the id of a detected client such as 'qbittorrent'. */
 export type TorrentClientChoice = string
 
@@ -37,6 +41,8 @@ export interface Settings {
   gameTint: boolean
   /** Windows 11 Mica backdrop behind the sidebar and title bar. */
   mica: boolean
+  /** Zoom factor of the whole window, one of UI_SCALES. */
+  uiScale: UiScale
   /** Steam store country code, controls which games are listed. */
   region: string
   /**
@@ -70,6 +76,7 @@ export const DEFAULT_SETTINGS: Settings = {
   highContrast: false,
   gameTint: true,
   mica: false,
+  uiScale: 1,
   region: 'us',
   showAdultContent: false,
   useMockAvailability: false,

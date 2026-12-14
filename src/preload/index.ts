@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, type AppApi, type IpcResult } from '@shared/ipc'
-import type { AvailabilityProgress, DownloadEntry, InAppBrowserState, LibraryGame } from '@shared/types'
+import type { AvailabilityProgress, DownloadEntry, InAppBrowserState, LibraryGame, Settings } from '@shared/types'
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
   const res = (await ipcRenderer.invoke(channel, ...args)) as IpcResult<T>
@@ -41,7 +41,12 @@ const api: AppApi = {
   },
   settings: {
     get: () => invoke(IPC.settingsGet),
-    set: (patch) => invoke(IPC.settingsSet, patch)
+    set: (patch) => invoke(IPC.settingsSet, patch),
+    onChanged: (listener) => {
+      const wrapped = (_e: Electron.IpcRendererEvent, settings: Settings): void => listener(settings)
+      ipcRenderer.on(IPC.settingsChanged, wrapped)
+      return () => ipcRenderer.removeListener(IPC.settingsChanged, wrapped)
+    }
   },
   downloads: {
     list: () => invoke(IPC.downloadsList),

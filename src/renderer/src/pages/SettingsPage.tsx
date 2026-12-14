@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ExternalLink, Monitor, Moon, Sun } from 'lucide-react'
-import type { AccentName, ThemePreference, ToneName } from '@shared/types'
+import { UI_SCALES, type AccentName, type ThemePreference, type ToneName, type UiScale } from '@shared/types'
 import { ACCENT_NAMES, ACCENTS, lightAccentLightness, TONE_NAMES, TONES } from '@shared/theme'
 import type { EmulatorRelease } from '@shared/types'
 import { api, errorInfo, type ErrorInfo } from '@renderer/lib/api'
@@ -77,6 +77,23 @@ function AppearanceSettings(): ReactNode {
               { value: 'light', label: 'Light', icon: <Sun size={14} /> },
               { value: 'system', label: 'System', icon: <Monitor size={14} /> }
             ]}
+          />
+        </div>
+      </div>
+      <div className="setting">
+        <div className="label">
+          <strong>Interface size</strong>
+          <p>
+            Scales text and layout together. <kbd className="kbd">Ctrl</kbd> with <kbd className="kbd">+</kbd> or{' '}
+            <kbd className="kbd">-</kbd> changes it from anywhere, <kbd className="kbd">Ctrl</kbd> <kbd className="kbd">0</kbd> resets it.
+          </p>
+        </div>
+        <div className="control">
+          <Segmented<`${UiScale}`>
+            label="Interface size"
+            value={`${settings.uiScale}`}
+            onChange={(value) => void update({ uiScale: Number(value) as UiScale })}
+            options={UI_SCALES.map((scale) => ({ value: `${scale}`, label: `${Math.round(scale * 100)}%` }))}
           />
         </div>
       </div>

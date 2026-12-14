@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { AppError, IPC, type IpcResult } from '@shared/ipc'
-import type { BrowseQuery, DownloadRequest, ReviewFilter, ReviewSort, Settings } from '@shared/types'
+import { UI_SCALES, type BrowseQuery, type DownloadRequest, type ReviewFilter, type ReviewSort, type Settings, type UiScale } from '@shared/types'
 import * as availability from './availability/service'
 import { cachedChecks, clearCheckIndex } from './availability/checkIndex'
 import { getAuthStatus, logout, openLoginWindow } from './availability/csrin/client'
@@ -48,7 +48,7 @@ import {
 import { gameNews } from './services/steam/library'
 import { artColor } from './services/steam/artColor'
 import { ACCENT_NAMES, TONE_NAMES } from '@shared/theme'
-import { getSettings, updateSettings } from './services/settings'
+import { getSettings, onSettingsChange, updateSettings } from './services/settings'
 import { getBuildInfo } from './services/steam/buildInfo'
 import { getReviews } from './services/steam/reviews'
 import * as steam from './services/steam/store'
@@ -87,6 +87,7 @@ function settingsPatch(raw: Partial<Settings>): Partial<Settings> {
   if (typeof raw.highContrast === 'boolean') patch.highContrast = raw.highContrast
   if (typeof raw.gameTint === 'boolean') patch.gameTint = raw.gameTint
   if (typeof raw.mica === 'boolean') patch.mica = raw.mica
+  if (UI_SCALES.includes(raw.uiScale as UiScale)) patch.uiScale = raw.uiScale
   if (typeof raw.region === 'string' && /^[a-z]{2}$/.test(raw.region)) patch.region = raw.region
   if (typeof raw.showAdultContent === 'boolean') patch.showAdultContent = raw.showAdultContent
   if (typeof raw.useMockAvailability === 'boolean') patch.useMockAvailability = raw.useMockAvailability
@@ -139,6 +140,11 @@ export function registerIpc(): void {
   handle(IPC.authLogout, () => logout())
 
   handle(IPC.settingsGet, () => getSettings())
+  onSettingsChange((next) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send(IPC.settingsChanged, next)
+    }
+  })
   handle(IPC.settingsSet, async (_e, raw: Partial<Settings>) => {
     const patch = settingsPatch(raw)
     // Turning the emulator back on is fine once it is installed. The first time goes through install.

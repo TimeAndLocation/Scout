@@ -27,9 +27,13 @@ export function SettingsProvider({ children }: { children: ReactNode }): ReactNo
 
   useEffect(() => {
     api.settings.get().then(setSettings, () => setSettings(DEFAULT_SETTINGS))
+    const unsubscribe = api.settings.onChanged(setSettings)
     const onChange = (e: MediaQueryListEvent): void => setSystemIsDark(e.matches)
     systemDark.addEventListener('change', onChange)
-    return () => systemDark.removeEventListener('change', onChange)
+    return () => {
+      unsubscribe()
+      systemDark.removeEventListener('change', onChange)
+    }
   }, [])
 
   const resolvedTheme = settings ? resolve(settings.theme) : 'dark'
@@ -52,6 +56,12 @@ export function SettingsProvider({ children }: { children: ReactNode }): ReactNo
     root.style.setProperty('--acl', String(a.light.c))
     root.style.setProperty('--all', String(lightAccentLightness(a.light)))
   }, [accent, tone])
+
+  // The window chrome is sized in window pixels, so CSS divides by this to keep clear of it.
+  const uiScale = settings?.uiScale ?? 1
+  useEffect(() => {
+    document.documentElement.style.setProperty('--zoom', String(uiScale))
+  }, [uiScale])
 
   const pureBlack = settings?.pureBlack
   const highContrast = settings?.highContrast

@@ -153,7 +153,7 @@ img {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding-right: 150px; /* window controls overlay */
+  padding-right: calc(150px / var(--zoom, 1)); /* window controls overlay, a fixed width in window pixels */
   -webkit-app-region: drag;
   user-select: none;
   z-index: 20;
@@ -177,7 +177,7 @@ img {
 }
 
 :root[data-platform='darwin'] .brand {
-  padding-left: 84px;
+  padding-left: calc(84px / var(--zoom, 1));
 }
 
 .brand-mark {

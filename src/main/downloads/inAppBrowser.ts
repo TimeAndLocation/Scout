@@ -175,7 +175,15 @@ function applyLayout(): void {
       current.hostWindow.contentView.addChildView(current.view)
       current.attached = true
     }
-    current.view.setBounds(lastBounds!)
+    // The renderer measures in CSS pixels; the view is placed in window pixels, so scale by the page zoom.
+    const zoom = current.hostWindow.webContents.getZoomFactor()
+    const b = lastBounds!
+    current.view.setBounds({
+      x: Math.round(b.x * zoom),
+      y: Math.round(b.y * zoom),
+      width: Math.round(b.width * zoom),
+      height: Math.round(b.height * zoom)
+    })
   } else {
     detach(current)
   }
@@ -338,6 +346,11 @@ export function setBrowserBounds(raw: unknown): void {
   const bounds = sanitizeBounds(raw)
   if (!bounds) return
   lastBounds = bounds
+  applyLayout()
+}
+
+/** Places the view again, after the window's zoom changed. */
+export function refreshBrowserLayout(): void {
   applyLayout()
 }
 

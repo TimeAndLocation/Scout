@@ -50,6 +50,7 @@ export const IPC = {
 
   settingsGet: 'settings:get',
   settingsSet: 'settings:set',
+  settingsChanged: 'settings:changed',
 
   downloadsList: 'downloads:list',
   downloadsStart: 'downloads:start',
@@ -155,6 +156,8 @@ export interface AppApi {
   settings: {
     get(): Promise<Settings>
     set(patch: Partial<Settings>): Promise<Settings>
+    /** Subscribe to every settings change, including ones main makes itself (zoom shortcuts). Returns an unsubscribe function. */
+    onChanged(listener: (settings: Settings) => void): () => void
   }
   downloads: {
     list(): Promise<DownloadEntry[]>
