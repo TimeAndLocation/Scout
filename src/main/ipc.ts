@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { AppError, IPC, type IpcResult } from '@shared/ipc'
-import { UI_SCALES, type BrowseQuery, type DownloadRequest, type ReviewFilter, type ReviewSort, type Settings, type UiScale } from '@shared/types'
+import { NAV_ITEMS, SORT_OPTIONS, UI_SCALES, type BrowseQuery, type DownloadRequest, type NavItem, type ReviewFilter, type ReviewSort, type SavedFilter, type Settings, type UiScale } from '@shared/types'
 import * as availability from './availability/service'
 import { cachedChecks, clearCheckIndex } from './availability/checkIndex'
 import { getAuthStatus, logout, openLoginWindow } from './availability/csrin/client'
@@ -77,6 +77,26 @@ function isSafeExternal(url: string): boolean {
  * through the folder picker, and the emulator switch turns on only after a
  * successful install.
  */
+function navItems(raw: unknown[]): NavItem[] {
+  return [...new Set(raw)].filter((item): item is NavItem => NAV_ITEMS.includes(item as NavItem))
+}
+
+function savedFilters(raw: unknown[]): SavedFilter[] {
+  const out: SavedFilter[] = []
+  for (const item of raw.slice(0, 100)) {
+    if (!item || typeof item !== 'object') continue
+    const { id, name, query } = item as Partial<SavedFilter>
+    if (typeof id !== 'string' || !/^[a-z0-9-]{1,40}$/.test(id) || out.some((f) => f.id === id)) continue
+    if (typeof name !== 'string' || !name.trim()) continue
+    if (!query || typeof query !== 'object') continue
+    const term = typeof query.term === 'string' ? query.term.trim().slice(0, 200) : ''
+    const sort = SORT_OPTIONS.includes(query.sort) ? query.sort : term ? 'relevance' : 'top-sellers'
+    const tagIds = Array.isArray(query.tagIds) ? query.tagIds.filter((tag) => Number.isSafeInteger(tag) && tag > 0).slice(0, 50) : []
+    out.push({ id, name: name.trim().slice(0, 60), query: { term, sort, tagIds } })
+  }
+  return out
+}
+
 function settingsPatch(raw: Partial<Settings>): Partial<Settings> {
   const patch: Partial<Settings> = {}
   if (!raw || typeof raw !== 'object') return patch
@@ -92,6 +112,11 @@ function settingsPatch(raw: Partial<Settings>): Partial<Settings> {
   if (typeof raw.compactRows === 'boolean') patch.compactRows = raw.compactRows
   if (raw.motion === 'system' || raw.motion === 'reduce' || raw.motion === 'full') patch.motion = raw.motion
   if (typeof raw.startPage === 'string' && ['store', 'library', 'downloads', 'forums', 'last'].includes(raw.startPage)) patch.startPage = raw.startPage
+  if (Array.isArray(raw.navOrder)) patch.navOrder = navItems(raw.navOrder)
+  if (Array.isArray(raw.navHidden)) patch.navHidden = navItems(raw.navHidden).filter((item) => item !== 'settings')
+  if (typeof raw.sidebarCollapsed === 'boolean') patch.sidebarCollapsed = raw.sidebarCollapsed
+  if (Array.isArray(raw.savedFilters)) patch.savedFilters = savedFilters(raw.savedFilters)
+  if (typeof raw.savedInSidebar === 'boolean') patch.savedInSidebar = raw.savedInSidebar
   if (typeof raw.region === 'string' && /^[a-z]{2}$/.test(raw.region)) patch.region = raw.region
   if (typeof raw.showAdultContent === 'boolean') patch.showAdultContent = raw.showAdultContent
   if (typeof raw.useMockAvailability === 'boolean') patch.useMockAvailability = raw.useMockAvailability

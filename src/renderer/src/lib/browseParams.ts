@@ -35,3 +35,24 @@ export function toParams(q: BrowseQuery): URLSearchParams {
 export function hasFilters(q: BrowseQuery): boolean {
   return q.tagIds.length > 0
 }
+
+/** The same filters always give the same key, whatever order the tags were picked in. */
+export function filterKey(q: BrowseQuery): string {
+  return toParams({ ...q, tagIds: [...q.tagIds].sort((a, b) => a - b) }).toString()
+}
+
+export function filterHref(q: BrowseQuery): string {
+  const params = toParams(q).toString()
+  return params ? `/?${params}` : '/'
+}
+
+/** A name for filters that have none yet: "roguelike" in Action and RPG, Newest. */
+export function describeFilters(q: BrowseQuery, tagName: (id: number) => string | undefined): string {
+  const tags = q.tagIds.map(tagName).filter((name): name is string => !!name)
+  const tagText = tags.length <= 2 ? tags.join(' and ') : `${tags.slice(0, 2).join(', ')} and ${tags.length - 2} more`
+  const parts: string[] = []
+  if (q.term) parts.push(tagText ? `"${q.term}" in ${tagText}` : `"${q.term}"`)
+  else if (tagText) parts.push(tagText)
+  if (q.sort !== (q.term ? 'relevance' : 'top-sellers')) parts.push(SORT_LABELS[q.sort])
+  return parts.join(', ')
+}

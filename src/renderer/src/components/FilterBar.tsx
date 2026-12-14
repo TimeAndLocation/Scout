@@ -1,9 +1,10 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Check, ChevronDown, X } from 'lucide-react'
-import type { BrowseQuery, SortOption, SteamTag } from '@shared/types'
+import { Bookmark, BookmarkCheck, Check, ChevronDown, Pencil, Trash2, X } from 'lucide-react'
+import type { BrowseQuery, SavedFilter, SortOption, SteamTag } from '@shared/types'
 import { api } from '@renderer/lib/api'
-import { SORT_LABELS } from '@renderer/lib/browseParams'
+import { describeFilters, filterKey, SORT_LABELS } from '@renderer/lib/browseParams'
+import { useSettings } from '@renderer/lib/settings'
 import { useDismiss } from '@renderer/lib/useDismiss'
 import { Select } from './Select'
 
@@ -59,6 +60,184 @@ function TagPicker({ selected, onToggle }: { selected: number[]; onToggle(id: nu
             })}
             {!visible.length && <p className="page-sub" style={{ padding: 8 }}>No tags match.</p>}
           </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const NAME_MAX = 60
+
+/** One saved filter in the menu: click to open it, or rename and delete it in place. */
+function SavedRow({
+  filter,
+  current,
+  describe,
+  onApply,
+  onRename,
+  onDelete
+}: {
+  filter: SavedFilter
+  current: boolean
+  describe(query: BrowseQuery): string
+  onApply(): void
+  onRename(name: string): void
+  onDelete(): void
+}): ReactNode {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(filter.name)
+  const renameRef = useRef<HTMLButtonElement>(null)
+  const summary = describe(filter.query)
+
+  const finish = (save: boolean): void => {
+    if (save && draft.trim() && draft.trim() !== filter.name) onRename(draft.trim())
+    setEditing(false)
+    requestAnimationFrame(() => renameRef.current?.focus())
+  }
+
+  if (editing) {
+    return (
+      <li className="saved-row editing">
+        <input
+          className="input"
+          autoFocus
+          aria-label={`New name for ${filter.name}`}
+          value={draft}
+          maxLength={NAME_MAX}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => finish(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') finish(true)
+            if (e.key === 'Escape') {
+              // Cancel the rename without closing the menu.
+              e.stopPropagation()
+              finish(false)
+            }
+          }}
+        />
+      </li>
+    )
+  }
+
+  return (
+    <li className={`saved-row${current ? ' current' : ''}`}>
+      <button type="button" className="saved-apply" aria-current={current || undefined} onClick={onApply}>
+        <span className="saved-check">{current && <Check size={13} strokeWidth={2.75} />}</span>
+        <span className="saved-text">
+          <span className="saved-name">{filter.name}</span>
+          {summary && summary !== filter.name && <small>{summary}</small>}
+        </span>
+      </button>
+      <button
+        type="button"
+        ref={renameRef}
+        className="icon-btn"
+        aria-label={`Rename ${filter.name}`}
+        title="Rename"
+        onClick={() => {
+          setDraft(filter.name)
+          setEditing(true)
+        }}
+      >
+        <Pencil size={14} />
+      </button>
+      <button type="button" className="icon-btn danger" aria-label={`Delete ${filter.name}`} title="Delete" onClick={onDelete}>
+        <Trash2 size={14} />
+      </button>
+    </li>
+  )
+}
+
+/** Saved filters menu beside Sort: save the current search, tags and sort by name, and open them again. */
+export function SavedFilters({ query, onApply }: { query: BrowseQuery; onApply(query: BrowseQuery): void }): ReactNode {
+  const { settings, update } = useSettings()
+  const tags = useTags()
+  const tagName = useMemo(() => new Map(tags.map((t) => [t.id, t.name])), [tags])
+  const describe = useCallback((q: BrowseQuery) => describeFilters(q, (id) => tagName.get(id)), [tagName])
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const close = useCallback(() => setOpen(false), [])
+  const ref = useDismiss(open, close)
+
+  const saved = settings.savedFilters ?? []
+  const key = filterKey(query)
+  const current = saved.find((filter) => filterKey(filter.query) === key)
+  const canSave = key !== '' && !current
+
+  const toggle = (): void => {
+    if (!open) setName(describe(query))
+    setOpen((o) => !o)
+  }
+
+  const save = (e: FormEvent): void => {
+    e.preventDefault()
+    const trimmed = name.trim()
+    if (!trimmed) return
+    const filter: SavedFilter = { id: crypto.randomUUID(), name: trimmed.slice(0, NAME_MAX), query: { ...query, tagIds: [...query.tagIds] } }
+    void update({ savedFilters: [...saved, filter] })
+  }
+
+  const replace = (id: string, change: (filter: SavedFilter) => SavedFilter | null): void => {
+    void update({ savedFilters: saved.flatMap((filter) => (filter.id === id ? (change(filter) ?? []) : [filter])) })
+  }
+
+  const Icon = current ? BookmarkCheck : Bookmark
+
+  return (
+    <div className="popover-anchor" ref={ref}>
+      <button type="button" className={`select-trigger saved-trigger${current ? ' on' : ''}`} aria-expanded={open} aria-haspopup="dialog" onClick={toggle}>
+        <Icon size={15} />
+        <span className="saved-trigger-label">{current ? current.name : 'Saved'}</span>
+        <ChevronDown size={14} />
+      </button>
+      {open && (
+        <div className="popover saved-popover" role="dialog" aria-label="Saved filters">
+          {canSave ? (
+            <form className="saved-new" onSubmit={save}>
+              <label className="saved-heading" htmlFor="saved-filter-name">
+                Save these filters
+              </label>
+              <div className="saved-new-row">
+                <input
+                  id="saved-filter-name"
+                  className="input"
+                  autoFocus
+                  value={name}
+                  maxLength={NAME_MAX}
+                  placeholder="Name"
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setName(e.target.value)}
+                />
+                <button type="submit" className="btn primary" disabled={!name.trim()}>
+                  Save
+                </button>
+              </div>
+            </form>
+          ) : (
+            !current && <p className="saved-hint">Search, sort or pick tags, then save them here to come back in one click.</p>
+          )}
+          {saved.length > 0 && (
+            <>
+              <div className="saved-heading">Saved filters</div>
+              <ul className="popover-list saved-list">
+                {saved.map((filter) => (
+                  <SavedRow
+                    key={filter.id}
+                    filter={filter}
+                    current={filter === current}
+                    describe={describe}
+                    onApply={() => {
+                      onApply(filter.query)
+                      close()
+                    }}
+                    onRename={(next) => replace(filter.id, (f) => ({ ...f, name: next.slice(0, NAME_MAX) }))}
+                    onDelete={() => replace(filter.id, () => null)}
+                  />
+                ))}
+              </ul>
+            </>
+          )}
         </div>
       )}
     </div>

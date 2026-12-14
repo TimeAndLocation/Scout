@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, ExternalLink, Monitor, Moon, Sun } from 'lucide-react'
-import { UI_SCALES, type AccentName, type CardSize, type MotionPreference, type StartPage, type ThemePreference, type ToneName, type UiScale } from '@shared/types'
+import { Check, ChevronDown, ChevronUp, ExternalLink, GripVertical, Monitor, Moon, Sun } from 'lucide-react'
+import { DEFAULT_SETTINGS, UI_SCALES, type AccentName, type NavItem, type CardSize, type MotionPreference, type StartPage, type ThemePreference, type ToneName, type UiScale } from '@shared/types'
 import { ACCENT_NAMES, ACCENTS, lightAccentLightness, TONE_NAMES, TONES } from '@shared/theme'
 import type { EmulatorRelease } from '@shared/types'
 import { api, errorInfo, type ErrorInfo } from '@renderer/lib/api'
@@ -16,6 +16,7 @@ import { Select } from '@renderer/components/Select'
 import { Segmented, Spinner, Switch } from '@renderer/components/ui'
 import { FOCUS_EMULATOR } from '@renderer/components/EmulatorNotice'
 import { scrollBehavior } from '@renderer/lib/motion'
+import { NAV, navHidden, navOrder } from '@renderer/lib/nav'
 
 const REGIONS: Array<[string, string]> = [
   ['us', 'United States'],
@@ -222,6 +223,144 @@ function LayoutSettings(): ReactNode {
   )
 }
 
+/** Sidebar items in order, each with a visibility switch. Rows drag to reorder; the arrows do the same from the keyboard. */
+function SidebarItems(): ReactNode {
+  const { settings, update } = useSettings()
+  const savedOrder = navOrder(settings)
+  const [dragOrder, setDragOrder] = useState<NavItem[] | null>(null)
+  const [dragging, setDragging] = useState<NavItem | null>(null)
+  const order = dragOrder ?? savedOrder
+
+  const move = (item: NavItem, by: number): void => {
+    const next = order.filter((other) => other !== item)
+    next.splice(Math.max(0, Math.min(next.length, order.indexOf(item) + by)), 0, item)
+    void update({ navOrder: next })
+  }
+
+  const setHidden = (item: NavItem, hidden: boolean): void => {
+    const rest = (settings.navHidden ?? []).filter((other) => other !== item)
+    void update({ navHidden: hidden ? [...rest, item] : rest })
+  }
+
+  return (
+    <ol
+      className="nav-editor"
+      aria-label="Sidebar items"
+      // Dropping anywhere on the list, borders included, keeps the new order.
+      onDragOver={(e) => {
+        if (dragging) e.preventDefault()
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        if (dragOrder && dragOrder.join() !== savedOrder.join()) void update({ navOrder: dragOrder })
+      }}
+    >
+      {order.map((item, index) => {
+        const { label, icon: Icon } = NAV[item]
+        const hidden = navHidden(settings, item)
+        return (
+          <li
+            key={item}
+            className={`nav-editor-row${dragging === item ? ' dragging' : ''}${hidden ? ' off' : ''}`}
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = 'move'
+              e.dataTransfer.setData('text/plain', label)
+              setDragging(item)
+              setDragOrder(savedOrder)
+            }}
+            onDragOver={(e) => {
+              if (!dragging) return
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'move'
+              if (item === dragging) return
+              setDragOrder((current) => {
+                const list = (current ?? savedOrder).filter((other) => other !== dragging)
+                list.splice((current ?? savedOrder).indexOf(item), 0, dragging)
+                return list
+              })
+            }}
+            onDragEnd={() => {
+              // Escape or a drop outside the list leaves the order as it was.
+              setDragging(null)
+              setDragOrder(null)
+            }}
+          >
+            <GripVertical size={15} className="nav-editor-grip" aria-hidden />
+            <Icon size={16} className="nav-editor-icon" aria-hidden />
+            <span className="nav-editor-name">{label}</span>
+            <button type="button" className="icon-btn" onClick={() => move(item, -1)} disabled={index === 0} aria-label={`Move ${label} up`}>
+              <ChevronUp size={15} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => move(item, 1)}
+              disabled={index === order.length - 1}
+              aria-label={`Move ${label} down`}
+            >
+              <ChevronDown size={15} />
+            </button>
+            <span className={item === 'settings' ? 'tip-end' : undefined} data-tip={item === 'settings' ? 'Settings is always shown' : undefined}>
+              <Switch label={`Show ${label}`} checked={!hidden} disabled={item === 'settings'} onChange={(show) => setHidden(item, !show)} />
+            </span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function SidebarSettings(): ReactNode {
+  const { settings, update } = useSettings()
+  const modKey = api.platform === 'darwin' ? 'Cmd' : 'Ctrl'
+  const isDefault = navOrder(settings).join() === DEFAULT_SETTINGS.navOrder.join() && !(settings.navHidden ?? []).length
+  return (
+    <>
+      <div className="setting">
+        <div className="label">
+          <strong>Icons only</strong>
+          <p>
+            A narrow sidebar with icons and no labels. <kbd className="kbd">{modKey}</kbd> <kbd className="kbd">B</kbd> switches it from
+            anywhere. Narrow windows always show icons only.
+          </p>
+        </div>
+        <div className="control">
+          <Switch label="Icons only" checked={settings.sidebarCollapsed} onChange={(sidebarCollapsed) => void update({ sidebarCollapsed })} />
+        </div>
+      </div>
+      <div className="setting">
+        <div className="label">
+          <strong>Saved filters in the sidebar</strong>
+          <p>List your saved Store filters under Store. Save filters from the Saved menu next to Sort in the Store.</p>
+        </div>
+        <div className="control">
+          <Switch label="Saved filters in the sidebar" checked={settings.savedInSidebar} onChange={(savedInSidebar) => void update({ savedInSidebar })} />
+        </div>
+      </div>
+      <div className="setting has-extra">
+        <div className="label">
+          <strong>Items</strong>
+          <p>Drag to change the order. A hidden page still opens from links elsewhere in Scout.</p>
+        </div>
+        <div className="control">
+          <button
+            type="button"
+            className="btn ghost sm"
+            disabled={isDefault}
+            onClick={() => void update({ navOrder: DEFAULT_SETTINGS.navOrder, navHidden: [] })}
+          >
+            Reset
+          </button>
+        </div>
+        <div className="setting-extra">
+          <SidebarItems />
+        </div>
+      </div>
+    </>
+  )
+}
+
 const START_PAGES: Array<{ value: StartPage; label: string }> = [
   { value: 'store', label: 'Store' },
   { value: 'library', label: 'Library' },
@@ -248,6 +387,7 @@ function StartupSettings(): ReactNode {
 const SECTIONS: Array<[string, string]> = [
   ['settings-appearance', 'Appearance'],
   ['settings-layout', 'Layout'],
+  ['settings-sidebar', 'Sidebar'],
   ['settings-startup', 'Startup'],
   ['settings-checker', 'cs.rin.ru checker'],
   ['settings-downloads', 'Downloads'],
@@ -603,6 +743,11 @@ export function SettingsPage(): ReactNode {
       <section className="settings-group" id="settings-layout">
         <h2>Layout</h2>
         <LayoutSettings />
+      </section>
+
+      <section className="settings-group" id="settings-sidebar">
+        <h2>Sidebar</h2>
+        <SidebarSettings />
       </section>
 
       <section className="settings-group" id="settings-startup">

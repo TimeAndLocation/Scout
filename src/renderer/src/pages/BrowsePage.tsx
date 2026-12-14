@@ -7,7 +7,7 @@ import { api, errorInfo } from '@renderer/lib/api'
 import { hasFilters, parseBrowse, toParams } from '@renderer/lib/browseParams'
 import { formatNumber } from '@renderer/lib/format'
 import { useSettings } from '@renderer/lib/settings'
-import { SortSelect, TagRow, useTags } from '@renderer/components/FilterBar'
+import { SavedFilters, SortSelect, TagRow, useTags } from '@renderer/components/FilterBar'
 import { GameCard, GameCardSkeleton } from '@renderer/components/GameCard'
 import { Spinner, StatePanel, SteamErrorState } from '@renderer/components/ui'
 
@@ -236,6 +236,7 @@ export function BrowsePage(): ReactNode {
               </span>
             )}
           </div>
+          <SavedFilters query={query} onApply={(saved) => setParams(toParams(saved))} />
           <SortSelect query={query} onChange={(patch) => update(patch)} />
         </div>
         <TagRow

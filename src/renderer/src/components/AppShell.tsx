@@ -1,19 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router'
-import {
-  ArrowLeft,
-  ArrowRight,
-  Download,
-  Globe,
-  LayoutGrid,
-  Library,
-  MessagesSquare,
-  Radar,
-  Settings,
-  UserRound,
-  UserRoundCheck,
-  UserRoundX
-} from 'lucide-react'
+import { ArrowLeft, ArrowRight, PanelLeftClose, PanelLeftOpen, Radar, UserRound, UserRoundCheck, UserRoundX } from 'lucide-react'
 import { api } from '@renderer/lib/api'
 import { useAuthStatus } from '@renderer/lib/useAvailability'
 import { isUnfinished, useDownloads } from '@renderer/lib/downloads'
@@ -21,7 +8,9 @@ import { useCrumb } from '@renderer/lib/crumb'
 import { useBrowserState } from '@renderer/lib/browser'
 import { useLibrary } from '@renderer/lib/library'
 import { useSettings } from '@renderer/lib/settings'
-import type { StartPage } from '@shared/types'
+import { NAV, navHidden, navOrder } from '@renderer/lib/nav'
+import { filterHref, filterKey, parseBrowse } from '@renderer/lib/browseParams'
+import type { NavItem, StartPage } from '@shared/types'
 import { EmulatorNotice } from './EmulatorNotice'
 
 const scrollPositions = new Map<string, number>()
@@ -154,7 +143,7 @@ function useScrollRestoration(ref: React.RefObject<HTMLElement | null>): void {
   }, [location.key, navType, ref])
 }
 
-function AccountChip(): ReactNode {
+function AccountChip({ iconsOnly }: { iconsOnly: boolean }): ReactNode {
   const navigate = useNavigate()
   const { data } = useAuthStatus()
   const state = data?.state ?? 'unknown'
@@ -171,7 +160,13 @@ function AccountChip(): ReactNode {
   const Icon = state === 'signed-in' ? UserRoundCheck : state === 'error' ? UserRoundX : UserRound
 
   return (
-    <button className={`account-chip ${state}`} onClick={() => navigate('/settings')} title={`cs.rin.ru: ${sub}`}>
+    <button
+      className={`account-chip ${state}${iconsOnly ? ' tip-right' : ''}`}
+      onClick={() => navigate('/settings')}
+      title={iconsOnly ? undefined : `cs.rin.ru: ${sub}`}
+      aria-label={iconsOnly ? `cs.rin.ru: ${sub}` : undefined}
+      data-tip={iconsOnly ? `cs.rin.ru: ${sub}` : undefined}
+    >
       <Icon size={16} />
       <span className="label">
         cs.rin.ru
@@ -182,19 +177,150 @@ function AccountChip(): ReactNode {
   )
 }
 
+// Below this width the sidebar shows icons only, whatever the setting says.
+const narrowQuery = window.matchMedia('(max-width: 1080px)')
+const subscribeNarrow = (onChange: () => void): (() => void) => {
+  narrowQuery.addEventListener('change', onChange)
+  return () => narrowQuery.removeEventListener('change', onChange)
+}
+
+interface Badge {
+  text: string
+  /** Read out, and shown as the tip when the sidebar is icons only. */
+  label: string
+  tone?: 'running' | 'failed'
+  tip?: boolean
+}
+
+function Sidebar({ section, nested }: { section: SectionPath; nested: boolean }): ReactNode {
+  const { settings, update } = useSettings()
+  const location = useLocation()
+  const narrow = useSyncExternalStore(subscribeNarrow, () => narrowQuery.matches)
+  const iconsOnly = settings.sidebarCollapsed || narrow
+
+  const downloads = useDownloads()
+  const openDownloads = downloads.filter(isUnfinished).length
+  const failedDownloads = downloads.filter((entry) => entry.status === 'failed').length
+  const runningGames = useLibrary().filter((game) => game.running).length
+  const browser = useBrowserState()
+
+  useEffect(() => {
+    document.documentElement.dataset.sidebar = iconsOnly ? 'icons' : 'full'
+  }, [iconsOnly])
+
+  const collapsed = settings.sidebarCollapsed
+  useEffect(() => {
+    if (narrow) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key.toLowerCase() !== 'b' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return
+      e.preventDefault()
+      void update({ sidebarCollapsed: !collapsed })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [narrow, collapsed, update])
+
+  const downloadLabel = [openDownloads && `${openDownloads} in progress`, failedDownloads && `${failedDownloads} failed`].filter(Boolean).join(', ')
+  const badges: Partial<Record<NavItem, Badge>> = {
+    library: runningGames > 0 ? { text: `${runningGames} running`, label: `${runningGames} running`, tone: 'running' } : undefined,
+    downloads:
+      openDownloads + failedDownloads > 0
+        ? { text: failedDownloads ? `${failedDownloads} failed` : `${openDownloads}`, label: downloadLabel, tone: failedDownloads ? 'failed' : undefined, tip: true }
+        : undefined,
+    browser: browser.open ? { text: '1', label: 'A page is open' } : undefined
+  }
+
+  // Saved filters sit under Store. The one matching the open Store page is highlighted instead of Store.
+  const saved = !iconsOnly && settings.savedInSidebar && !navHidden(settings, 'store') ? settings.savedFilters : []
+  const currentFilter = location.pathname === '/' ? filterKey(parseBrowse(new URLSearchParams(location.search))) : undefined
+  const activeSaved = saved.find((filter) => filterKey(filter.query) === currentFilter)
+
+  const modKey = api.platform === 'darwin' ? 'Cmd' : 'Ctrl'
+  const toggleLabel = iconsOnly ? 'Expand sidebar' : 'Collapse sidebar'
+
+  return (
+    <aside className="sidebar">
+      <nav className="nav" aria-label="Main">
+        {navOrder(settings)
+          .filter((item) => !navHidden(settings, item))
+          .map((item) => {
+            const { path, label, icon: Icon } = NAV[item]
+            const badge = badges[item]
+            const name = badge ? `${label}, ${badge.label}` : label
+            const link = (
+              <NavLink
+                key={item}
+                to={path}
+                end={item === 'store'}
+                className={({ isActive }) => {
+                  const active = isActive || (nested && section === path)
+                  if (active && item === 'store' && activeSaved) return 'nav-link active-parent'
+                  return `nav-link${active ? ' active' : ''}${iconsOnly ? ' tip-right' : ''}`
+                }}
+                aria-label={iconsOnly ? name : undefined}
+                data-tip={iconsOnly ? name : undefined}
+              >
+                <Icon size={17} />
+                <span className="nav-label">{label}</span>
+                {badge &&
+                  (iconsOnly ? (
+                    <span className={`nav-dot${badge.tone ? ` ${badge.tone}` : ''}`} aria-hidden />
+                  ) : (
+                    <span
+                      className={`nav-count num${badge.tone ? ` ${badge.tone}` : ''}`}
+                      aria-label={badge.label}
+                      data-tip={badge.tip ? badge.label : undefined}
+                    >
+                      {badge.text}
+                    </span>
+                  ))}
+              </NavLink>
+            )
+            if (item !== 'store' || !saved.length) return link
+            return [
+              link,
+              <div key="saved" className="nav-saved" role="group" aria-label="Saved filters">
+                {saved.map((filter) => (
+                  <Link
+                    key={filter.id}
+                    to={filterHref(filter.query)}
+                    className={filter === activeSaved ? 'active' : undefined}
+                    aria-current={filter === activeSaved ? 'page' : undefined}
+                    title={filter.name}
+                  >
+                    {filter.name}
+                  </Link>
+                ))}
+              </div>
+            ]
+          })}
+      </nav>
+
+      <div className="sidebar-footer">
+        {!narrow && (
+          <button
+            type="button"
+            className="nav-link sidebar-toggle tip-right"
+            onClick={() => void update({ sidebarCollapsed: !collapsed })}
+            aria-label={toggleLabel}
+            data-tip={`${toggleLabel} (${modKey}+B)`}
+          >
+            {iconsOnly ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+            <span className="nav-label">Collapse</span>
+          </button>
+        )}
+        <AccountChip iconsOnly={iconsOnly} />
+      </div>
+    </aside>
+  )
+}
+
 export function AppShell(): ReactNode {
   const contentRef = useRef<HTMLElement>(null)
   const navigate = useNavigate()
   const location = useLocation()
-  const downloads = useDownloads()
-  const openDownloads = downloads.filter(isUnfinished).length
-  const failedDownloads = downloads.filter((entry) => entry.status === 'failed').length
-  const downloadCount = openDownloads + failedDownloads
   const { section, nested } = useSection()
   const crumb = useCrumb()
-  const navClass = (path: SectionPath) => ({ isActive }: { isActive: boolean }) =>
-    `nav-link${isActive || (nested && section === path) ? ' active' : ''}`
-  const runningGames = useLibrary().filter((game) => game.running).length
   const browser = useBrowserState()
   const lastFocusCount = useRef(browser.focusCount)
   useScrollRestoration(contentRef)
@@ -264,53 +390,7 @@ export function AppShell(): ReactNode {
         {(nested || crumb) && <Breadcrumb section={section} title={crumb} />}
       </header>
 
-      <aside className="sidebar">
-        <nav className="nav" aria-label="Main">
-          <NavLink to="/" end className={navClass('/')}>
-            <LayoutGrid size={17} />
-            <span>Store</span>
-          </NavLink>
-          <NavLink to="/library" className={navClass('/library')}>
-            <Library size={17} />
-            <span>Library</span>
-            {runningGames > 0 && (
-              <span className="nav-count running num" aria-label={`${runningGames} running`}>
-                {runningGames} running
-              </span>
-            )}
-          </NavLink>
-          <NavLink to="/forums" className={navClass('/forums')}>
-            <MessagesSquare size={17} />
-            <span>Forum search</span>
-          </NavLink>
-          <NavLink to="/downloads" className={navClass('/downloads')}>
-            <Download size={17} />
-            <span>Downloads</span>
-            {downloadCount > 0 && (
-              <span
-                className={`nav-count num${failedDownloads ? ' failed' : ''}`}
-                aria-label={[openDownloads && `${openDownloads} in progress`, failedDownloads && `${failedDownloads} failed`].filter(Boolean).join(', ')}
-                data-tip={[openDownloads && `${openDownloads} in progress`, failedDownloads && `${failedDownloads} failed`].filter(Boolean).join(', ')}
-              >
-                {failedDownloads ? `${failedDownloads} failed` : openDownloads}
-              </span>
-            )}
-          </NavLink>
-          <NavLink to="/browser" className={navClass('/browser')}>
-            <Globe size={17} />
-            <span>Browser</span>
-            {browser.open && <span className="nav-count num" aria-label="A page is open">1</span>}
-          </NavLink>
-          <NavLink to="/settings" className={navClass('/settings')}>
-            <Settings size={17} />
-            <span>Settings</span>
-          </NavLink>
-        </nav>
-
-        <div className="sidebar-footer">
-          <AccountChip />
-        </div>
-      </aside>
+      <Sidebar section={section} nested={nested} />
 
       <main className="content" ref={contentRef} id="content">
         {startRedirect ? <Navigate to={startRedirect} replace /> : <Outlet />}

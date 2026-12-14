@@ -36,11 +36,13 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
 export function Switch({
   checked,
   onChange,
-  label
+  label,
+  disabled
 }: {
   checked: boolean
   onChange(next: boolean): void
   label: string
+  disabled?: boolean
 }): ReactNode {
   return (
     <button
@@ -49,6 +51,7 @@ export function Switch({
       aria-checked={checked}
       aria-label={label}
       className="switch"
+      disabled={disabled}
       onClick={() => onChange(!checked)}
     />
   )

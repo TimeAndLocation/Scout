@@ -57,6 +57,16 @@ export interface Settings {
   compactRows: boolean
   motion: MotionPreference
   startPage: StartPage
+  /** Sidebar order. Items missing here take their default place. */
+  navOrder: NavItem[]
+  /** Sidebar items left out. Settings is always shown. */
+  navHidden: NavItem[]
+  /** Sidebar shows icons only. */
+  sidebarCollapsed: boolean
+  /** Store searches saved by name, newest last. */
+  savedFilters: SavedFilter[]
+  /** List saved filters in the sidebar under Store. */
+  savedInSidebar: boolean
   /** Steam store country code, controls which games are listed. */
   region: string
   /**
@@ -89,6 +99,11 @@ export const DEFAULT_SETTINGS: Settings = {
   compactRows: false,
   motion: 'system',
   startPage: 'store',
+  navOrder: ['store', 'library', 'forums', 'downloads', 'browser', 'settings'],
+  navHidden: [],
+  sidebarCollapsed: false,
+  savedFilters: [],
+  savedInSidebar: true,
   region: 'us',
   showAdultContent: false,
   useMockAvailability: false
@@ -137,6 +152,18 @@ export type SortOption =
   | 'reviews'
   | 'release-new'
   | 'name'
+
+export const SORT_OPTIONS: readonly SortOption[] = ['relevance', 'top-sellers', 'reviews', 'release-new', 'name']
+
+/** Sidebar entries, in their default order. */
+export const NAV_ITEMS = ['store', 'library', 'forums', 'downloads', 'browser', 'settings'] as const
+export type NavItem = (typeof NAV_ITEMS)[number]
+
+export interface SavedFilter {
+  id: string
+  name: string
+  query: BrowseQuery
+}
 
 export interface BrowseQuery {
   term: string
