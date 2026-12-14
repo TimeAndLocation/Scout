@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ExternalLink, Monitor, Moon, Sun } from 'lucide-react'
-import { UI_SCALES, type AccentName, type ThemePreference, type ToneName, type UiScale } from '@shared/types'
+import { UI_SCALES, type AccentName, type CardSize, type ThemePreference, type ToneName, type UiScale } from '@shared/types'
 import { ACCENT_NAMES, ACCENTS, lightAccentLightness, TONE_NAMES, TONES } from '@shared/theme'
 import type { EmulatorRelease } from '@shared/types'
 import { api, errorInfo, type ErrorInfo } from '@renderer/lib/api'
@@ -82,23 +82,6 @@ function AppearanceSettings(): ReactNode {
       </div>
       <div className="setting">
         <div className="label">
-          <strong>Interface size</strong>
-          <p>
-            Scales text and layout together. <kbd className="kbd">Ctrl</kbd> with <kbd className="kbd">+</kbd> or{' '}
-            <kbd className="kbd">-</kbd> changes it from anywhere, <kbd className="kbd">Ctrl</kbd> <kbd className="kbd">0</kbd> resets it.
-          </p>
-        </div>
-        <div className="control">
-          <Segmented<`${UiScale}`>
-            label="Interface size"
-            value={`${settings.uiScale}`}
-            onChange={(value) => void update({ uiScale: Number(value) as UiScale })}
-            options={UI_SCALES.map((scale) => ({ value: `${scale}`, label: `${Math.round(scale * 100)}%` }))}
-          />
-        </div>
-      </div>
-      <div className="setting">
-        <div className="label">
           <strong>Accent colour</strong>
           <p>Buttons, links, selection and progress bars.</p>
         </div>
@@ -165,8 +148,61 @@ function AppearanceSettings(): ReactNode {
   )
 }
 
+function LayoutSettings(): ReactNode {
+  const { settings, update } = useSettings()
+  return (
+    <>
+      <div className="setting">
+        <div className="label">
+          <strong>Interface size</strong>
+          <p>
+            Scales text and layout together. <kbd className="kbd">Ctrl</kbd> with <kbd className="kbd">+</kbd> or{' '}
+            <kbd className="kbd">-</kbd> changes it from anywhere, <kbd className="kbd">Ctrl</kbd> <kbd className="kbd">0</kbd> resets it.
+          </p>
+        </div>
+        <div className="control">
+          <Segmented<`${UiScale}`>
+            label="Interface size"
+            value={`${settings.uiScale}`}
+            onChange={(value) => void update({ uiScale: Number(value) as UiScale })}
+            options={UI_SCALES.map((scale) => ({ value: `${scale}`, label: `${Math.round(scale * 100)}%` }))}
+          />
+        </div>
+      </div>
+      <div className="setting">
+        <div className="label">
+          <strong>Card size</strong>
+          <p>How wide game cards are in the Store. Smaller cards fit more games on screen.</p>
+        </div>
+        <div className="control">
+          <Segmented<CardSize>
+            label="Card size"
+            value={settings.cardSize}
+            onChange={(cardSize) => void update({ cardSize })}
+            options={[
+              { value: 'small', label: 'Small' },
+              { value: 'medium', label: 'Medium' },
+              { value: 'large', label: 'Large' }
+            ]}
+          />
+        </div>
+      </div>
+      <div className="setting">
+        <div className="label">
+          <strong>Compact rows</strong>
+          <p>Tighter rows in Downloads, the Library list and Forum search, so more fit on screen.</p>
+        </div>
+        <div className="control">
+          <Switch label="Compact rows" checked={settings.compactRows} onChange={(compactRows) => void update({ compactRows })} />
+        </div>
+      </div>
+    </>
+  )
+}
+
 const SECTIONS: Array<[string, string]> = [
   ['settings-appearance', 'Appearance'],
+  ['settings-layout', 'Layout'],
   ['settings-checker', 'cs.rin.ru checker'],
   ['settings-downloads', 'Downloads'],
   ['settings-steam', 'Steam']
@@ -516,6 +552,11 @@ export function SettingsPage(): ReactNode {
       <section className="settings-group" id="settings-appearance">
         <h2>Appearance</h2>
         <AppearanceSettings />
+      </section>
+
+      <section className="settings-group" id="settings-layout">
+        <h2>Layout</h2>
+        <LayoutSettings />
       </section>
 
       <section className="settings-group" id="settings-checker">

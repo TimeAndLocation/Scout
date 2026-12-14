@@ -25,6 +25,7 @@ import { formatDate, middlePath } from '@renderer/lib/format'
 import { formatPlayed, formatPlaytime, remember, remembered, useLibrary, useLibraryReady } from '@renderer/lib/library'
 import { useDismiss } from '@renderer/lib/useDismiss'
 import { useSetCrumb } from '@renderer/lib/crumb'
+import { useSettings } from '@renderer/lib/settings'
 import { Dialog } from '@renderer/components/Dialog'
 import { GameNews } from '@renderer/components/GameNews'
 import { Select } from '@renderer/components/Select'
@@ -66,6 +67,7 @@ function GameIcon({ game, size = 20 }: { game: LibraryGame; size?: number }): Re
 }
 
 function GameRow({ game, selected, showVersion }: { game: LibraryGame; selected: boolean; showVersion: boolean }): ReactNode {
+  const { settings } = useSettings()
   return (
     <Link
       to={`/library/${game.id}`}
@@ -74,7 +76,7 @@ function GameRow({ game, selected, showVersion }: { game: LibraryGame; selected:
       aria-current={selected ? 'page' : undefined}
       data-id={game.id}
     >
-      <GameIcon game={game} size={28} />
+      <GameIcon game={game} size={settings.compactRows ? 22 : 28} />
       <span className="lib-row-text">
         <span className="lib-row-name">
           {game.name}

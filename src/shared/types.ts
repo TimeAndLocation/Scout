@@ -17,6 +17,9 @@ export type ToneName = 'warm' | 'cool' | 'neutral'
 export const UI_SCALES = [0.8, 0.9, 1, 1.1, 1.25] as const
 export type UiScale = (typeof UI_SCALES)[number]
 
+/** Column width of the Store grid. */
+export type CardSize = 'small' | 'medium' | 'large'
+
 /** 'ask', 'system', or the id of a detected client such as 'qbittorrent'. */
 export type TorrentClientChoice = string
 
@@ -43,6 +46,9 @@ export interface Settings {
   mica: boolean
   /** Zoom factor of the whole window, one of UI_SCALES. */
   uiScale: UiScale
+  cardSize: CardSize
+  /** Tighter rows in Downloads, the Library list and Forum search. */
+  compactRows: boolean
   /** Steam store country code, controls which games are listed. */
   region: string
   /**
@@ -77,6 +83,8 @@ export const DEFAULT_SETTINGS: Settings = {
   gameTint: true,
   mica: false,
   uiScale: 1,
+  cardSize: 'medium',
+  compactRows: false,
   region: 'us',
   showAdultContent: false,
   useMockAvailability: false,

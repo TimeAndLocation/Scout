@@ -88,6 +88,8 @@ function settingsPatch(raw: Partial<Settings>): Partial<Settings> {
   if (typeof raw.gameTint === 'boolean') patch.gameTint = raw.gameTint
   if (typeof raw.mica === 'boolean') patch.mica = raw.mica
   if (UI_SCALES.includes(raw.uiScale as UiScale)) patch.uiScale = raw.uiScale
+  if (raw.cardSize === 'small' || raw.cardSize === 'medium' || raw.cardSize === 'large') patch.cardSize = raw.cardSize
+  if (typeof raw.compactRows === 'boolean') patch.compactRows = raw.compactRows
   if (typeof raw.region === 'string' && /^[a-z]{2}$/.test(raw.region)) patch.region = raw.region
   if (typeof raw.showAdultContent === 'boolean') patch.showAdultContent = raw.showAdultContent
   if (typeof raw.useMockAvailability === 'boolean') patch.useMockAvailability = raw.useMockAvailability

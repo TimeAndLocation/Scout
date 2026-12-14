@@ -63,6 +63,15 @@ export function SettingsProvider({ children }: { children: ReactNode }): ReactNo
     document.documentElement.style.setProperty('--zoom', String(uiScale))
   }, [uiScale])
 
+  const cardSize = settings?.cardSize ?? 'medium'
+  const compactRows = settings?.compactRows
+  useEffect(() => {
+    const root = document.documentElement
+    root.dataset.cards = cardSize
+    if (compactRows) root.dataset.density = 'compact'
+    else delete root.dataset.density
+  }, [cardSize, compactRows])
+
   const pureBlack = settings?.pureBlack
   const highContrast = settings?.highContrast
   const mica = settings?.mica
