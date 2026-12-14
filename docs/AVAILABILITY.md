@@ -78,7 +78,7 @@ Within each grouped release, Scout selects the default download target by prefer
 | **Established** | ≥ 50 posts and ≥ 180 days of membership |
 | **Unrated** | Anything else (or missing profile history) |
 
-> **Important:** Username colors, custom titles, donor ranks, and thread authorship do not grant trust points. Reputation is an account-history signal only—never a scan or guarantee that an upload is safe. Uploads from flagged accounts or with only forum-warned mirrors switch the primary action to **Review links** instead of a one-click download.
+> **Important:** Username colors, custom titles, donor ranks, and thread authorship do not grant trust points. Reputation is an account-history signal only, never a scan or guarantee that an upload is safe. Uploads from flagged accounts or with only forum-warned mirrors switch the primary action to **Review links** instead of a one-click download.
 
 ---
 

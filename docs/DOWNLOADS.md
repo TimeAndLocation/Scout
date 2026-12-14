@@ -17,7 +17,7 @@ Each mirror in a release's **Download** menu maps to an action based on its link
 | `.torrent` file or `magnet:` URI | **Open in `<client>`** (or prompt with a client picker) |
 | Any other file-host page | **Open in Scout** (contained in-app browser with download capture) |
 
-Every mirror row also provides **Copy link**. Even when a URL looks like a direct file, Scout inspects the actual HTTP response—if a server returns an HTML landing page instead of a file, Scout writes nothing and opens the page cleanly in the in-app Browser.
+Every mirror row also provides **Copy link**. Even when a URL looks like a direct file, Scout inspects the actual HTTP response: if a server returns an HTML landing page instead of a file, Scout writes nothing and opens the page cleanly in the in-app Browser.
 
 ---
 
@@ -45,7 +45,7 @@ Scout includes modular resolvers in `src/main/downloads/hosts/` (with pure page/
 | **multiup** | `/<hash>`, `/download/<hash>/…`, `/project/<hash>` | Fetches mirror lists via CSRF-protected requests and tries supported mirrors in preference order (`pixeldrain → origrid → gofile → vikingfile → mocha`). Projects expand into multi-part sets. | Chosen mirror's checks |
 | **filecrypt** | `/Container/<id>.html` | Passes initial checks silently, then shows the window so **you** can solve filecrypt's CAPTCHA (Scout never automates CAPTCHAs). Resolves up to 3 supported mirrors per file. | Chosen mirror's checks |
 | **privatebin** | `/?<16-hex>#<key>` (e.g. `rinuploads.org`) | Decrypts the client-side paste in a hidden window, extracts mirror links and any listed archive password, and resolves preferred mirrors with fallbacks. | Chosen mirror's checks |
-| **vikingfile** | `/f/<id>` | Runs the page check in a hidden window (showing the window if a click is required) and captures the presigned download redirect. | — |
+| **vikingfile** | `/f/<id>` | Runs the page check in a hidden window (showing the window if a click is required) and captures the presigned download redirect. | None |
 | **mocha** | `/share/<token>` | Reads filename and exact size from Mocha's share API, handles the share download flow in a hidden window (blocking ad popups), and captures the signed storage URL. | Exact size |
 | **origrid** | `/d/<id>` | Plain HTTP resolution; waits out any stated countdown before following the presigned R2 redirect. | Exact size |
 
@@ -97,8 +97,8 @@ When applied after extracting a Clean Steam files build (or manually via **Apply
 1. Locates every `steam_api.dll` and `steam_api64.dll` (inspecting PE headers to confirm architecture).
 2. Backs up each original DLL to `<dll>.scout-original` (never overwriting existing backups).
 3. Copies in the matching `gbe_fork` DLL and verifies its hash.
-4. Generates `steam_settings/steam_appid.txt` and `steam_settings/steam_interfaces.txt` (scanning the original DLL's interface strings directly—without running external tools) if not already present.
+4. Generates `steam_settings/steam_appid.txt` and `steam_settings/steam_interfaces.txt` (scanning the original DLL's interface strings directly, without running external tools) if not already present.
 
 Every modified file is recorded on the download entry so **Restore original files** cleanly reverts the folder at any time.
 
-> **Limitations & antivirus:** `gbe_fork` only emulates the Steam client API—games protected by SteamStub, Denuvo, or other DRM require more than an API emulator. Windows Defender commonly flags emulator DLLs as a heuristic false positive (`Trojan:Win32/Suschil!rfn`). If antivirus removes a DLL mid-apply, Scout automatically restores the original backup and informs you.
+> **Limitations & antivirus:** `gbe_fork` only emulates the Steam client API. Games protected by SteamStub, Denuvo, or other DRM require more than an API emulator. Windows Defender commonly flags emulator DLLs as a heuristic false positive (`Trojan:Win32/Suschil!rfn`). If antivirus removes a DLL mid-apply, Scout automatically restores the original backup and informs you.

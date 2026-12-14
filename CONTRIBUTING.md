@@ -36,7 +36,7 @@ When adding a new IPC capability, update all three places together:
 ## Guidelines
 
 - **Keep parsers pure and tested.** Forum markup parsing, version matching, host-page parsing, resume logic, and emulator planning are intentionally kept free of Electron imports so they run fast under `npm test`.
-- **Never commit personal or live session data.** Test fixtures in `tests/fixtures/` must use minimized markup with placeholder names and links—never raw signed-in HTML, cookies, usernames, or session IDs.
+- **Never commit personal or live session data.** Test fixtures in `tests/fixtures/` must use minimized markup with placeholder names and links, never raw signed-in HTML, cookies, usernames, or session IDs.
 - **Respect CAPTCHAs and rate limits.** Host resolvers must never attempt to automate CAPTCHA solving; when a human check is required, surface the window to the user. Forum requests must go through the adaptive scheduler in `src/main/availability/csrin/scheduler.ts`.
 - **Match theme chrome tokens.** If you change `--bg` in `src/renderer/src/styles/tokens.css`, update the matching title bar overlay colors in `src/main/index.ts`.
 

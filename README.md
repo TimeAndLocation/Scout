@@ -1,6 +1,6 @@
 # Scout
 
-**Browse Steam's catalog, check build availability on cs.rin.ru, download and extract releases, and manage your local library—all (optional) from one desktop app.**
+**Browse Steam's catalog, check build availability on cs.rin.ru, download and extract releases, and manage your local library, all (optional) from one desktop app.**
 
 [![Pre-release v0.9.0](https://img.shields.io/badge/release-v0.9.0--pre-f59e0b?style=flat-square)](https://github.com/TimeAndLocation/Scout/releases)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows%20x64-0ea5e9?style=flat-square)](https://github.com/TimeAndLocation/Scout/releases)
@@ -22,7 +22,7 @@ Scout automates the process for you, allowing you to go to any particular steam 
 ## Highlights
 
 ### Steam Storefront & Reviews
-Browse Steam's catalog by search, tags, sort order, and region—without storefront clutter. Every game page displays its banner, description, screenshots, system requirements, and review score; clicking the score opens a slide-over **Reviews** drawer with sentiment and sort filters.
+Browse Steam's catalog by search, tags, sort order, and region without storefront clutter. Every game page displays its banner, description, screenshots, system requirements, and review score; clicking the score opens a slide-over **Reviews** drawer with sentiment and sort filters.
 
 ### Live Availability & Version Matching
 Press **Check availability** on any game page (or search manually in **Forum search**) to scan the game's `cs.rin.ru` thread across pages. Scout groups multi-mirror posts by release, scores uploader history, separates patches/fixes from full builds, and cross-checks every build against Steam's live public build ID and patch notes so you can tell at a glance what is **Latest** and what is outdated.
@@ -39,12 +39,12 @@ Scout downloads direct links and multi-part archive sets natively with **pause, 
 ![Downloads manager](docs/screenshots/downloads.png)
 
 ### Local Game Library
-Every extracted download automatically joins your **Library**—and you can add existing folders too. Scout fetches Steam hero art, logos, icons, and developer news/patch notes, picks the right executable using Steam's launch config (with a manual override), tracks play time, and lets you filter by favorites or played games.
+Every extracted download automatically joins your **Library**, and you can add existing folders too. Scout fetches Steam hero art, logos, icons, and developer news/patch notes, picks the right executable using Steam's launch config (with a manual override), tracks play time, and lets you filter by favorites or played games.
 
 ![Local Library view](docs/screenshots/library.png)
 
 ### Optional Goldberg Emulator (`gbe_fork`)
-An opt-in setting (**off by default**) lets Scout apply [Detanup01/gbe_fork](https://github.com/Detanup01/gbe_fork) to **Clean Steam files** downloads after extraction—verifying GitHub provenance and SHA-256 digests, backing up original `steam_api*.dll` files, generating `steam_appid.txt` and `steam_interfaces.txt`, and offering one-click **Restore original files** at any time.
+An opt-in setting (**off by default**) lets Scout apply [Detanup01/gbe_fork](https://github.com/Detanup01/gbe_fork) to **Clean Steam files** downloads after extraction. It verifies GitHub provenance and SHA-256 digests, backs up original `steam_api*.dll` files, generates `steam_appid.txt` and `steam_interfaces.txt`, and offers one-click **Restore original files** at any time.
 
 ### Dark & Light Themes
 Designed with accessible OKLCH color tokens and matching native window chrome across **Dark**, **Light**, and **System** themes.
@@ -67,7 +67,7 @@ Designed with accessible OKLCH color tokens and matching native window chrome ac
    - **Installer:** `Scout-0.9.0-win-x64-setup.exe`
    - **Portable:** `Scout-0.9.0-win-x64.zip` (extract anywhere and run `Scout.exe`)
 2. Because pre-1.0 binaries are not code-signed, Windows SmartScreen may prompt you on first launch (**More info → Run anyway**).
-3. *(Recommended)* Open **Settings → Sign in** to log in to your `cs.rin.ru` account—download links on the forum are only visible to signed-in members. You can also toggle **Use sample data** in Settings to explore the UI offline without signing in.
+3. *(Recommended)* Open **Settings → Sign in** to log in to your `cs.rin.ru` account, since download links on the forum are only visible to signed-in members. You can also toggle **Use sample data** in Settings to explore the UI offline without signing in.
 4. *(Optional)* Install [7-Zip](https://www.7-zip.org/) or WinRAR if you want Scout to extract `.rar` archives automatically (Scout bundles `7zip-bin` for `.7z` and `.zip`, but RAR extraction requires an installed 7-Zip or WinRAR).
 
 ### Option 2: Run from source
@@ -127,7 +127,7 @@ All network traffic runs exclusively in the main process. The renderer is sandbo
 
 ## Data Sources
 
-Scout queries public endpoints directly—no Steam API keys or third-party backend servers are needed:
+Scout queries public endpoints directly. No Steam API keys or third-party backend servers are needed:
 
 | Data | Source |
 | --- | --- |
@@ -154,7 +154,7 @@ Scout is already usable end-to-end, but a few rough edges remain before calling 
 
 ## Disclaimer
 
-Scout is an independent desktop utility that indexes public Steam metadata and reads forum threads on your behalf. It does **not** host, distribute, scan, or vouch for any third-party files. A Steam build match or uploader history badge is informational—never a guarantee of file safety or availability. Please support developers when you can, and follow the laws of your jurisdiction.
+Scout is an independent desktop utility that indexes public Steam metadata and reads forum threads on your behalf. It does **not** host, distribute, scan, or vouch for any third-party files. A Steam build match or uploader history badge is informational, never a guarantee of file safety or availability. Please support developers when you can, and follow the laws of your jurisdiction.
 
 ## License
 

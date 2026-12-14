@@ -20,4 +20,4 @@ What stage or error message did Scout show on the Downloads page?
 
 ## Notes
 
-Please do **not** post copyrighted links in public issues—describe the host URL shape (for example `/d/<code>` or `/Container/<id>.html`) and the error behavior instead.
+Please do **not** post copyrighted links in public issues. Describe the host URL shape (for example `/d/<code>` or `/Container/<id>.html`) and the error behavior instead.

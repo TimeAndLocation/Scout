@@ -12,7 +12,7 @@ Scout is designed to keep untrusted web content and downloaded files isolated fr
 
 ### What Scout does not verify
 
-Scout reads forum posts and resolves links; it does **not** scan, audit, or vouch for the contents of third-party uploads. A "Latest" Steam build badge or a "Trusted uploader" label reflects forum metadata and Steam version matching—never a guarantee that a file is safe, complete, or malware-free.
+Scout reads forum posts and resolves links; it does **not** scan, audit, or vouch for the contents of third-party uploads. A "Latest" Steam build badge or a "Trusted uploader" label reflects forum metadata and Steam version matching, never a guarantee that a file is safe, complete, or malware-free.
 
 ### Antivirus false positives (`gbe_fork`)
 

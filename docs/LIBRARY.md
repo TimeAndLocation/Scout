@@ -1,6 +1,6 @@
 # Local Game Library
 
-Scout's **Library** organizes every game you download and extract—plus any existing game folders you add manually—into a clean Steam-inspired launcher with artwork, developer news, executable picking, and play-time tracking.
+Scout's **Library** organizes every game you download and extract, plus any existing game folders you add manually, into a clean Steam-inspired launcher with artwork, developer news, executable picking, and play-time tracking.
 
 Implementation spans `src/main/library/store.ts` (persistence & process tracking), `src/main/services/steam/library.ts` (Steam artwork & news), `src/shared/library.ts` (pure helpers tested in `tests/library.test.mjs`), and `src/renderer/src/pages/LibraryPage.tsx`.
 
@@ -9,7 +9,7 @@ Implementation spans `src/main/library/store.ts` (persistence & process tracking
 ## Adding and managing games
 
 - **Automatic import.** Whenever a download finishes and extracts into a folder, Scout adds it to your Library automatically. Non-extracted downloads (such as a single loose file or an unextracted `.rar` when neither 7-Zip nor WinRAR is installed) are skipped.
-- **Manual folders.** Click **Add a game folder** at the bottom of the Library sidebar to import any existing installation. Scout strips version suffixes from the folder name (for example, `Hades v1.38290` → `Hades`) and matches it against Steam's catalog to pull artwork and updates. Unmatched folders still work and launch normally—just without Steam art or news.
+- **Manual folders.** Click **Add a game folder** at the bottom of the Library sidebar to import any existing installation. Scout strips version suffixes from the folder name (for example, `Hades v1.38290` → `Hades`) and matches it against Steam's catalog to pull artwork and updates. Unmatched folders still work and launch normally, just without Steam art or news.
 - **Filtering & sorting.** Search by title, filter by **All**, **Favorites**, or **Played**, and sort alphabetically, by recent play, or by play time.
 - **Removing games.** Library state is stored in `library.json` beside `settings.json`, independent of your Downloads history. **Remove from library** can optionally move the game folder to the Windows Recycle Bin (never following symlinks or junctions).
 
@@ -40,4 +40,4 @@ When you click **Play**, Scout picks what to launch in this order:
 | Transparent logo & hero placement | `api.steamcmd.net` (`common.library_assets_full.library_logo`) |
 | Patch notes & developer announcements | `store.steampowered.com/events/ajaxgetpartnereventspageable` (20 per page, with event badges and cover images; falls back to `ISteamNews/GetNewsForApp`) |
 
-Artwork metadata is cached locally with each library entry and refreshes automatically after seven days—or on demand via the refresh button at the bottom of the sidebar. Steam BBCode posts are converted to HTML in the main process (retaining only HTTP(S) links, images, and linked YouTube thumbnails) and sanitized with DOMPurify before rendering.
+Artwork metadata is cached locally with each library entry and refreshes automatically after seven days, or on demand via the refresh button at the bottom of the sidebar. Steam BBCode posts are converted to HTML in the main process (retaining only HTTP(S) links, images, and linked YouTube thumbnails) and sanitized with DOMPurify before rendering.
