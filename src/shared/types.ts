@@ -20,6 +20,12 @@ export type UiScale = (typeof UI_SCALES)[number]
 /** Column width of the Store grid. */
 export type CardSize = 'small' | 'medium' | 'large'
 
+/** 'system' follows the Windows animation setting. */
+export type MotionPreference = 'system' | 'reduce' | 'full'
+
+/** The page Scout opens on. 'last' reopens the page that was open when Scout closed. */
+export type StartPage = 'store' | 'library' | 'downloads' | 'forums' | 'last'
+
 /** 'ask', 'system', or the id of a detected client such as 'qbittorrent'. */
 export type TorrentClientChoice = string
 
@@ -49,6 +55,8 @@ export interface Settings {
   cardSize: CardSize
   /** Tighter rows in Downloads, the Library list and Forum search. */
   compactRows: boolean
+  motion: MotionPreference
+  startPage: StartPage
   /** Steam store country code, controls which games are listed. */
   region: string
   /**
@@ -85,6 +93,8 @@ export const DEFAULT_SETTINGS: Settings = {
   uiScale: 1,
   cardSize: 'medium',
   compactRows: false,
+  motion: 'system',
+  startPage: 'store',
   region: 'us',
   showAdultContent: false,
   useMockAvailability: false,

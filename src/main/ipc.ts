@@ -90,6 +90,8 @@ function settingsPatch(raw: Partial<Settings>): Partial<Settings> {
   if (UI_SCALES.includes(raw.uiScale as UiScale)) patch.uiScale = raw.uiScale
   if (raw.cardSize === 'small' || raw.cardSize === 'medium' || raw.cardSize === 'large') patch.cardSize = raw.cardSize
   if (typeof raw.compactRows === 'boolean') patch.compactRows = raw.compactRows
+  if (raw.motion === 'system' || raw.motion === 'reduce' || raw.motion === 'full') patch.motion = raw.motion
+  if (typeof raw.startPage === 'string' && ['store', 'library', 'downloads', 'forums', 'last'].includes(raw.startPage)) patch.startPage = raw.startPage
   if (typeof raw.region === 'string' && /^[a-z]{2}$/.test(raw.region)) patch.region = raw.region
   if (typeof raw.showAdultContent === 'boolean') patch.showAdultContent = raw.showAdultContent
   if (typeof raw.useMockAvailability === 'boolean') patch.useMockAvailability = raw.useMockAvailability

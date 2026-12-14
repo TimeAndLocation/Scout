@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ExternalLink, Monitor, Moon, Sun } from 'lucide-react'
-import { UI_SCALES, type AccentName, type CardSize, type ThemePreference, type ToneName, type UiScale } from '@shared/types'
+import { UI_SCALES, type AccentName, type CardSize, type MotionPreference, type StartPage, type ThemePreference, type ToneName, type UiScale } from '@shared/types'
 import { ACCENT_NAMES, ACCENTS, lightAccentLightness, TONE_NAMES, TONES } from '@shared/theme'
 import type { EmulatorRelease } from '@shared/types'
 import { api, errorInfo, type ErrorInfo } from '@renderer/lib/api'
@@ -15,6 +15,7 @@ import { clearAvailabilityCache, useAuthActions, useAuthStatus } from '@renderer
 import { Select } from '@renderer/components/Select'
 import { Segmented, Spinner, Switch } from '@renderer/components/ui'
 import { FOCUS_EMULATOR } from '@renderer/components/EmulatorNotice'
+import { scrollBehavior } from '@renderer/lib/motion'
 
 const REGIONS: Array<[string, string]> = [
   ['us', 'United States'],
@@ -133,6 +134,27 @@ function AppearanceSettings(): ReactNode {
           <Switch label="Colour game pages from their art" checked={settings.gameTint} onChange={(gameTint) => void update({ gameTint })} />
         </div>
       </div>
+      <div className="setting">
+        <div className="label">
+          <strong>Motion</strong>
+          <p>
+            Reduced turns off slides, fades and sweeping loading placeholders. Spinners keep turning, slowly.
+            {settings.motion === 'system' && ' Now following your Windows animation setting.'}
+          </p>
+        </div>
+        <div className="control">
+          <Segmented<MotionPreference>
+            label="Motion"
+            value={settings.motion}
+            onChange={(motion) => void update({ motion })}
+            options={[
+              { value: 'system', label: 'System', icon: <Monitor size={14} /> },
+              { value: 'reduce', label: 'Reduced' },
+              { value: 'full', label: 'Full' }
+            ]}
+          />
+        </div>
+      </div>
       {api.supportsMica && (
         <div className="setting">
           <div className="label">
@@ -200,9 +222,33 @@ function LayoutSettings(): ReactNode {
   )
 }
 
+const START_PAGES: Array<{ value: StartPage; label: string }> = [
+  { value: 'store', label: 'Store' },
+  { value: 'library', label: 'Library' },
+  { value: 'downloads', label: 'Downloads' },
+  { value: 'forums', label: 'Forum search' },
+  { value: 'last', label: 'Where you left off' }
+]
+
+function StartupSettings(): ReactNode {
+  const { settings, update } = useSettings()
+  return (
+    <div className="setting">
+      <div className="label">
+        <strong>Start page</strong>
+        <p>The page Scout opens on. Where you left off reopens the last page you had open, except the Browser.</p>
+      </div>
+      <div className="control">
+        <Select label="Start page" value={settings.startPage} options={START_PAGES} onChange={(startPage) => void update({ startPage })} align="right" />
+      </div>
+    </div>
+  )
+}
+
 const SECTIONS: Array<[string, string]> = [
   ['settings-appearance', 'Appearance'],
   ['settings-layout', 'Layout'],
+  ['settings-startup', 'Startup'],
   ['settings-checker', 'cs.rin.ru checker'],
   ['settings-downloads', 'Downloads'],
   ['settings-steam', 'Steam']
@@ -243,7 +289,7 @@ function SettingsIndex(): ReactNode {
           key={id}
           type="button"
           aria-current={current === id ? 'true' : undefined}
-          onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' })}
         >
           {label}
         </button>
@@ -387,7 +433,7 @@ function EmulatorSetting(): ReactNode {
     if ((location.state as typeof FOCUS_EMULATOR | null)?.focus !== FOCUS_EMULATOR.focus) return
     const frame = requestAnimationFrame(() => {
       const row = rowRef.current
-      row?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      row?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
       row?.querySelector<HTMLElement>('[role="switch"]')?.focus({ preventScroll: true })
     })
     return () => cancelAnimationFrame(frame)
@@ -557,6 +603,11 @@ export function SettingsPage(): ReactNode {
       <section className="settings-group" id="settings-layout">
         <h2>Layout</h2>
         <LayoutSettings />
+      </section>
+
+      <section className="settings-group" id="settings-startup">
+        <h2>Startup</h2>
+        <StartupSettings />
       </section>
 
       <section className="settings-group" id="settings-checker">

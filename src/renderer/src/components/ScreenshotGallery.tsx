@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, ImageIcon } from 'lucide-react'
 import type { Screenshot } from '@shared/types'
+import { scrollBehavior } from '@renderer/lib/motion'
 
 export function ScreenshotGallery({ shots }: { shots: Screenshot[] }): ReactNode {
   const [index, setIndex] = useState(0)
@@ -29,8 +30,8 @@ export function ScreenshotGallery({ shots }: { shots: Screenshot[] }): ReactNode
     const thumb = el?.children[index] as HTMLElement | undefined
     if (!el || !thumb) return
     const left = thumb.offsetLeft - el.offsetLeft
-    if (left < el.scrollLeft) el.scrollTo({ left, behavior: 'smooth' })
-    else if (left + thumb.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollTo({ left: left + thumb.offsetWidth - el.clientWidth, behavior: 'smooth' })
+    if (left < el.scrollLeft) el.scrollTo({ left, behavior: scrollBehavior() })
+    else if (left + thumb.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollTo({ left: left + thumb.offsetWidth - el.clientWidth, behavior: scrollBehavior() })
   }, [index])
 
   if (!shots.length) return null
@@ -42,7 +43,7 @@ export function ScreenshotGallery({ shots }: { shots: Screenshot[] }): ReactNode
   }
   const page = (dir: 1 | -1): void => {
     const el = stripRef.current
-    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: 'smooth' })
+    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: scrollBehavior() })
   }
 
   return (

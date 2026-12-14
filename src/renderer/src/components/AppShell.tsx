@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
-import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router'
+import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router'
 import {
   ArrowLeft,
   ArrowRight,
@@ -20,9 +20,54 @@ import { isUnfinished, useDownloads } from '@renderer/lib/downloads'
 import { useCrumb } from '@renderer/lib/crumb'
 import { useBrowserState } from '@renderer/lib/browser'
 import { useLibrary } from '@renderer/lib/library'
+import { useSettings } from '@renderer/lib/settings'
+import type { StartPage } from '@shared/types'
 import { EmulatorNotice } from './EmulatorNotice'
 
 const scrollPositions = new Map<string, number>()
+
+const LAST_PATH_KEY = 'scout:last-path'
+const START_PATHS: Record<Exclude<StartPage, 'last'>, string> = {
+  store: '/',
+  library: '/library',
+  downloads: '/downloads',
+  forums: '/forums'
+}
+
+/** The page that was open when Scout last closed. The Browser is left out: its page does not survive a restart. */
+function lastPath(): string | undefined {
+  try {
+    const path = localStorage.getItem(LAST_PATH_KEY)
+    return path && path.startsWith('/') && !path.startsWith('/browser') ? path : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Worked out once, on the first render, so the Store never mounts just to be left again.
+let startTarget: string | null | undefined
+
+/**
+ * Where to send a fresh launch, from the Start page setting. Only a launch on the Store
+ * (no other page in the URL) is redirected, and only once; afterwards Store is just Store.
+ */
+function useStartRedirect(): string | undefined {
+  const { settings } = useSettings()
+  const { pathname, search } = useLocation()
+  if (startTarget === undefined) {
+    const target = settings.startPage === 'last' ? lastPath() : START_PATHS[settings.startPage]
+    startTarget = pathname === '/' && !search && target && target !== '/' ? target : null
+  }
+  useEffect(() => {
+    if (pathname !== '/') startTarget = null
+    try {
+      localStorage.setItem(LAST_PATH_KEY, pathname + search)
+    } catch {
+      // Storage can be unavailable; the setting then falls back to the Store.
+    }
+  }, [pathname, search])
+  return startTarget && pathname === '/' ? startTarget : undefined
+}
 
 /** Top-level sections, in sidebar order. A game page belongs to the one it was opened from. */
 const SECTIONS = [
@@ -153,6 +198,7 @@ export function AppShell(): ReactNode {
   const browser = useBrowserState()
   const lastFocusCount = useRef(browser.focusCount)
   useScrollRestoration(contentRef)
+  const startRedirect = useStartRedirect()
 
   useEffect(() => {
     if (browser.open && browser.focusCount > lastFocusCount.current) {
@@ -267,7 +313,7 @@ export function AppShell(): ReactNode {
       </aside>
 
       <main className="content" ref={contentRef} id="content">
-        <Outlet />
+        {startRedirect ? <Navigate to={startRedirect} replace /> : <Outlet />}
       </main>
 
       <EmulatorNotice />

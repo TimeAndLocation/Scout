@@ -15,6 +15,7 @@ interface SettingsContextValue {
 const SettingsContext = createContext<SettingsContextValue | null>(null)
 
 const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
+const systemReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
 function resolve(theme: Settings['theme']): 'dark' | 'light' {
   if (theme === 'system') return systemDark.matches ? 'dark' : 'light'
@@ -24,15 +25,19 @@ function resolve(theme: Settings['theme']): 'dark' | 'light' {
 export function SettingsProvider({ children }: { children: ReactNode }): ReactNode {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [systemIsDark, setSystemIsDark] = useState(systemDark.matches)
+  const [systemReduces, setSystemReduces] = useState(systemReducedMotion.matches)
 
   useEffect(() => {
     api.settings.get().then(setSettings, () => setSettings(DEFAULT_SETTINGS))
     const unsubscribe = api.settings.onChanged(setSettings)
     const onChange = (e: MediaQueryListEvent): void => setSystemIsDark(e.matches)
+    const onMotion = (e: MediaQueryListEvent): void => setSystemReduces(e.matches)
     systemDark.addEventListener('change', onChange)
+    systemReducedMotion.addEventListener('change', onMotion)
     return () => {
       unsubscribe()
       systemDark.removeEventListener('change', onChange)
+      systemReducedMotion.removeEventListener('change', onMotion)
     }
   }, [])
 
@@ -71,6 +76,12 @@ export function SettingsProvider({ children }: { children: ReactNode }): ReactNo
     if (compactRows) root.dataset.density = 'compact'
     else delete root.dataset.density
   }, [cardSize, compactRows])
+
+  const motion = settings?.motion ?? 'system'
+  useEffect(() => {
+    const reduce = motion === 'reduce' || (motion === 'system' && systemReduces)
+    document.documentElement.dataset.motion = reduce ? 'reduce' : 'full'
+  }, [motion, systemReduces])
 
   const pureBlack = settings?.pureBlack
   const highContrast = settings?.highContrast
