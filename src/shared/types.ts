@@ -479,7 +479,13 @@ export interface BuildUpload {
   buildId?: string
   /** ISO date of the last edit, falling back to the post date. */
   postedAt?: string
+  /**
+   * Read from the post during a check and never stored. Cached pages and
+   * results kept after leaving a page drop it and set `uploaderCleared`.
+   */
   uploader?: Uploader
+  /** The uploader details were dropped; check again to see them. */
+  uploaderCleared?: boolean
   patchReason?: string
   /** e.g. "Clean Steam files", "Goldberg emu", "Repack" */
   flavor?: string

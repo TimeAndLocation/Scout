@@ -28,7 +28,7 @@ Scout automates the process for you, allowing you to go to any particular steam 
 Browse Steam's catalog by search, tags, sort order, and region without storefront clutter. Every game page displays its banner, description, screenshots, system requirements, and review score; clicking the score opens a slide-over **Reviews** drawer with sentiment and sort filters.
 
 ### Live Availability & Version Matching
-Press **Check availability** on any game page (or search manually in **Forum search**) to scan the game's `cs.rin.ru` thread across pages. Scout groups multi-mirror posts by release, scores uploader history, separates patches/fixes from full builds, and cross-checks every build against Steam's live public build ID and patch notes so you can tell at a glance what is **Latest** and what is outdated.
+Press **Check availability** on any game page (or search manually in **Forum search**) to scan the game's `cs.rin.ru` thread across pages. Scout groups multi-mirror posts by release, scores uploader history (only for the check you are viewing; uploader details are never cached or stored), separates patches/fixes from full builds, and cross-checks every build against Steam's live public build ID and patch notes so you can tell at a glance what is **Latest** and what is outdated.
 
 ![Game page with cs.rin.ru availability table](docs/screenshots/game-availability.png)
 

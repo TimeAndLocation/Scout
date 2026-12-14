@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { withoutUploaders } from '@shared/availability'
 import type { AuthStatus, AvailabilityResult, AvailabilitySummary } from '@shared/types'
 import { api, errorInfo, newRequestId, type ErrorInfo } from './api'
 
@@ -9,8 +10,15 @@ export type CheckState =
   | { status: 'done'; result: AvailabilityResult }
   | { status: 'failed'; error: ErrorInfo }
 
-/** Results survive navigation for the rest of the session. */
+/**
+ * Results survive navigation for the rest of the session, minus uploader
+ * details: those stay only while the page that ran the check is open.
+ */
 const resultCache = new Map<string, AvailabilityResult>()
+
+function keep(key: string | null, result: AvailabilityResult): void {
+  if (key) resultCache.set(key, withoutUploaders(result))
+}
 
 export function clearAvailabilityCache(): void {
   resultCache.clear()
@@ -69,7 +77,7 @@ export function useAvailabilityCheck(key: string | null) {
         const result = await task(id)
         if (requestRef.current !== id) return
         partialRef.current = undefined
-        if (key) resultCache.set(key, result)
+        keep(key, result)
         setState({ status: 'done', result })
         void qc.invalidateQueries({ queryKey: ['availability-index'] })
       } catch (err) {
@@ -79,7 +87,7 @@ export function useAvailabilityCheck(key: string | null) {
           const kept = partialRef.current
           partialRef.current = undefined
           if (kept) {
-            if (key) resultCache.set(key, kept)
+            keep(key, kept)
             setState({ status: 'done', result: kept })
           } else {
             setState(initial(key))
@@ -103,7 +111,7 @@ export function useAvailabilityCheck(key: string | null) {
     partialRef.current = undefined
     void api.availability.cancel(id)
     if (kept) {
-      if (key) resultCache.set(key, kept)
+      keep(key, kept)
       setState({ status: 'done', result: kept })
     } else {
       setState(initial(key))

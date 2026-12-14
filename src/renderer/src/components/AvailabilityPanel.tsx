@@ -78,7 +78,11 @@ const TRUST: Record<Uploader['trust'], { label: string; tone: string }> = {
   flagged: { label: 'Flagged', tone: 'danger' }
 }
 
-function TrustBadge({ uploader }: { uploader: Uploader }): ReactNode {
+const CLEARED_NOTE = 'Scout does not keep uploader details after a check. Check again to see them.'
+
+function TrustBadge({ upload }: { upload: BuildUpload }): ReactNode {
+  const { uploader } = upload
+  if (!uploader) return upload.uploaderCleared ? <span className="badge" title={CLEARED_NOTE}>Not kept</span> : null
   const { label, tone } = TRUST[uploader.trust]
   return <span className={`badge ${tone}`} title={uploader.reasons.join('\n')}>{label}</span>
 }
@@ -88,8 +92,8 @@ function UploadInfo({ upload, showPasswords = false }: { upload: BuildUpload; sh
   return (
     <div className="upload-info">
       <div className="upload-meta">
-        <strong>{uploader?.name ?? 'Unknown uploader'}</strong>
-        {uploader && <TrustBadge uploader={uploader} />}
+        <strong>{uploader?.name ?? (upload.uploaderCleared ? 'Uploader' : 'Unknown uploader')}</strong>
+        <TrustBadge upload={upload} />
         {postedAt && <time>{formatDate(postedAt)}</time>}
       </div>
       <div className="upload-meta">
@@ -98,6 +102,7 @@ function UploadInfo({ upload, showPasswords = false }: { upload: BuildUpload; sh
         {patchReason && patchReason !== flavor && <span>{patchReason}</span>}
       </div>
       {uploader && <p>{uploader.reasons.join(', ')}</p>}
+      {!uploader && upload.uploaderCleared && <p>{CLEARED_NOTE}</p>}
       {showPasswords && upload.passwords?.length ? (
         <p className="build-password">
           <span>Password</span>
@@ -272,7 +277,8 @@ function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: bool
   const { run, label, inDownloads } = useLinkActions(build)
   const uploads = build.uploads ?? [build]
   const preferred = uploads[0]
-  const index = build.uploader?.trust !== 'flagged' ? mainLink(preferred.links) : -1
+  // Without a fresh uploader check, links need a look before opening.
+  const index = preferred.uploader?.trust !== 'flagged' && !preferred.uploaderCleared ? mainLink(preferred.links) : -1
   const direct = index >= 0 ? preferred.links[index] : undefined
   const action = direct && linkAction(direct)
   const existing = direct && action !== 'torrent' ? inDownloads(direct) : undefined
@@ -347,7 +353,7 @@ function BuildRow({ build, compared, primary }: { build: BuildCandidate; compare
   const matchLabel = build.match?.status === 'branch' ? 'Steam branch' : match.label
   const detail = compared && build.match && build.match.status !== 'unknown' ? build.match.detail : undefined
   const size = build.links.find((l) => l.size)?.size
-  const hasDetails = !!(detail || build.notes || build.sourcePostUrl || build.uploader)
+  const hasDetails = !!(detail || build.notes || build.sourcePostUrl || build.uploader || build.uploaderCleared)
 
   return (
     <li className={`build-row${expanded ? ' expanded' : ''}`}>
@@ -362,7 +368,7 @@ function BuildRow({ build, compared, primary }: { build: BuildCandidate; compare
         </span>
         <span className="build-status">{compared && <span className={`badge ${match.tone}`} title={detail}>{matchLabel}</span>}</span>
         <span className="build-muted build-type">{build.flavor}</span>
-        <span className="build-trust">{build.uploader && <TrustBadge uploader={build.uploader} />}</span>
+        <span className="build-trust"><TrustBadge upload={build} /></span>
         <span className="build-muted num build-size">{size}</span>
         <span className="build-muted build-date">
           {build.postedAt && <time title={formatDate(build.postedAt)}>{formatRelative(build.postedAt)}</time>}
@@ -373,7 +379,7 @@ function BuildRow({ build, compared, primary }: { build: BuildCandidate; compare
       </div>
       {expanded && (
         <div className="build-details">
-          {build.uploader && <UploadInfo upload={build} />}
+          {(build.uploader || build.uploaderCleared) && <UploadInfo upload={build} />}
           {detail && <p>{detail}.</p>}
           {build.notes && <p>{build.notes}</p>}
           {build.passwords?.length ? (
@@ -412,7 +418,7 @@ function BuildTable({ builds, compared }: { builds: BuildCandidate[]; compared: 
   const unversioned = builds.filter((build) => !build.patchReason && !build.version && !build.buildId)
   const patches = builds.filter((build) => build.patchReason)
   const older = releases.slice(VISIBLE_VERSIONS)
-  const anyUploader = builds.some((build) => !!build.uploader)
+  const anyUploader = builds.some((build) => !!(build.uploader || build.uploaderCleared))
   const rows = (items: BuildCandidate[]) => (
     <ul className="build-list">
       {items.map((build) => <BuildRow key={build.id} build={build} compared={compared && !!(build.version || build.buildId)} primary={build === releases[0]} />)}

@@ -1,4 +1,24 @@
-import type { AvailabilityResult, AvailabilitySummary } from './types'
+import type { AvailabilityResult, AvailabilitySummary, BuildCandidate, BuildUpload } from './types'
+
+/**
+ * Removes what Scout read about an upload's poster (name, profile, rank, post
+ * count, join date and the trust rating worked out from them). cs.rin.ru's
+ * personal privacy rule (3.8) is why this data only lives for the check that
+ * read it: anything cached or kept for later goes through here first.
+ */
+export function clearUploader<T extends BuildUpload>(upload: T): T {
+  if (!upload.uploader) return upload
+  const { uploader: _uploader, ...rest } = upload
+  return { ...rest, uploaderCleared: true } as T
+}
+
+export function clearUploaders(builds: BuildCandidate[]): BuildCandidate[] {
+  return builds.map((build) => ({ ...clearUploader(build), uploads: build.uploads?.map(clearUploader) }))
+}
+
+export function withoutUploaders(result: AvailabilityResult): AvailabilityResult {
+  return { ...result, builds: clearUploaders(result.builds) }
+}
 
 /**
  * What the Store needs to know about a finished check. Errors, sign-in

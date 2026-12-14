@@ -18,6 +18,7 @@ function preferredFirst(left: BuildUpload, right: BuildUpload): number {
   const leftRank = REPUTATION[left.uploader?.trust ?? 'unknown']
   const rightRank = REPUTATION[right.uploader?.trust ?? 'unknown']
   return Number(rightRank >= REPUTATION.unknown) - Number(leftRank >= REPUTATION.unknown) ||
+    Number(!!left.uploaderCleared) - Number(!!right.uploaderCleared) ||
     Number(right.links.some((link) => !link.hostWarning)) - Number(left.links.some((link) => !link.hostWarning)) ||
     Number(rightRank >= REPUTATION.established) - Number(leftRank >= REPUTATION.established) ||
     Number(hasActionableMirror(right)) - Number(hasActionableMirror(left)) ||

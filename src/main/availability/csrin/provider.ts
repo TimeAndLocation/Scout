@@ -18,7 +18,8 @@ const PARTIAL_EVERY_PAGES = 10
 const FLUSH_EVERY_PAGES = 15
 const MAX_THROTTLE_RETRIES = 2
 
-const topics = createCache<TopicPage>(4 * 60_000, 2000)
+// Topic pages are never cached in memory: they carry uploader details, which
+// only live for the check that read them (see clearUploader).
 const searches = createCache<ForumTopic[]>(4 * 60_000, 60)
 const scheduler = new AdaptiveScheduler()
 
@@ -64,7 +65,7 @@ function isAbortError(err: unknown, signal?: AbortSignal): boolean {
 async function readPage<Value>(
   url: string,
   signal: AbortSignal,
-  cache: TtlCache<Value>,
+  cache: TtlCache<Value> | undefined,
   parse: (html: string) => Value
 ): Promise<Value> {
   const session = currentSession()
@@ -75,14 +76,14 @@ async function readPage<Value>(
   }
 
   ensureCurrent()
-  const fastHit = cache.get(key)
+  const fastHit = cache?.get(key)
   if (fastHit) return fastHit
 
   for (let attempt = 0; attempt <= MAX_THROTTLE_RETRIES; attempt++) {
     try {
       const result = await scheduler.run<{ retry: true } | { retry: false; value: Value }>(signal, async () => {
         ensureCurrent()
-        const hit = cache.get(key)
+        const hit = cache?.get(key)
         if (hit) return { value: { retry: false, value: hit } }
         const page = await fetchHtml(url, signal)
         ensureCurrent()
@@ -96,7 +97,7 @@ async function readPage<Value>(
         if (page.status === 401 || /ucp\.php\?.*mode=login/i.test(page.url)) requireLogin()
         if (page.status >= 400) throw new AppError('HTTP', `cs.rin.ru returned HTTP ${page.status}.`)
         const parsed = parse(page.html)
-        cache.set(key, parsed)
+        cache?.set(key, parsed)
         return { value: { retry: false, value: parsed }, outcome: { fetchMs: page.fetchMs } }
       })
       if (!result.retry) return result.value
@@ -123,7 +124,7 @@ async function searchForums(query: string, ctx: ProviderContext): Promise<ForumT
 }
 
 function readTopic(url: string, signal: AbortSignal): Promise<TopicPage> {
-  return readPage(url, signal, topics, (html) => {
+  return readPage(url, signal, undefined, (html) => {
     const page = parseTopic(html)
     if (page.loginRequired || page.guest) requireLogin()
     if (page.error) throw new AppError('HTTP', page.error)

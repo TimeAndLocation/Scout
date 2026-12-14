@@ -23,7 +23,7 @@ Live checks are enabled by default. You can switch to synthetic sample data at a
 | `src/main/availability/checkIndex.ts` | Persisting recent availability summaries for Store capsule badges |
 | `src/main/availability/csrin/client.ts` | `persist:csrin` Electron session, login window, and security-check solver |
 | `src/main/availability/csrin/scheduler.ts` | Adaptive concurrency limiter tuned for `cs.rin.ru`'s nginx rate limits |
-| `src/main/availability/csrin/pageCache.ts` | Short-lived per-session page cache to avoid redundant forum requests |
+| `src/main/availability/csrin/pageCache.ts` | 7-day disk cache of older full topic pages (builds and links only, never uploader details) |
 | `src/main/availability/csrin/parser.ts` | Pure HTML/Cheerio topic, post, link, and uploader parser |
 | `src/main/availability/csrin/releases.ts` | Pure multi-page build grouping and preferred-upload ranking |
 | `src/main/availability/mock.ts` | Sample-data provider for offline UI exploration |
@@ -79,6 +79,16 @@ Within each grouped release, Scout selects the default download target by prefer
 | **Unrated** | Anything else (or missing profile history) |
 
 > **Important:** Username colors, custom titles, donor ranks, and thread authorship do not grant trust points. Reputation is an account-history signal only, never a scan or guarantee that an upload is safe. Uploads from flagged accounts or with only forum-warned mirrors switch the primary action to **Review links** instead of a one-click download.
+
+### Uploader details are never kept
+
+To respect `cs.rin.ru`'s personal privacy rule (§3.8), what Scout reads about the people who posted (name, profile link, rank, post count, join date, and the badge worked out from them) only exists for the check that read it:
+
+- The page that ran the check shows it. When you leave that page, the result kept for the session drops every uploader detail.
+- Topic pages are not cached in memory.
+- The disk page cache (`csrin-pages.json`) saves builds and links only. Uploader details are removed before a page is saved, and cache files from older Scout versions are deleted instead of read.
+
+A build with no fresh uploader details shows a **Not kept** badge and its primary action becomes **Review links**. Press **Check again** to read them from the forum again. Builds reused from the disk cache (only in scans deeper than the newest 20 pages) always show **Not kept**, and uploads with fresh details are recommended ahead of them. `clearUploader()` in `src/shared/availability.ts` is the single place that strips this data.
 
 ---
 
