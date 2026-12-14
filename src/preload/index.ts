@@ -95,6 +95,10 @@ const api: AppApi = {
     addFolder: () => invoke(IPC.libraryAddFolder),
     refresh: () => invoke(IPC.libraryRefresh),
     size: (id) => invoke(IPC.librarySize, id),
+    rename: (id, name) => invoke(IPC.libraryRename, id, name),
+    chooseArt: (id, kind) => invoke(IPC.libraryChooseArt, id, kind),
+    iconFromExe: (id) => invoke(IPC.libraryIconFromExe, id),
+    resetArt: (id, kind) => invoke(IPC.libraryResetArt, id, kind),
     onChanged: (listener) => {
       const wrapped = (_e: Electron.IpcRendererEvent, games: LibraryGame[]): void => listener(games)
       ipcRenderer.on(IPC.libraryChanged, wrapped)

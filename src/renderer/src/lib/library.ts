@@ -67,3 +67,14 @@ export function remember(key: string, value: string): void {
     /* not saved, which is fine */
   }
 }
+
+/** Artwork to show: what the user picked, else Steam's. */
+export function gameArt(game: LibraryGame): { hero?: string; logo?: string; icon?: string; header?: string; capsule?: string } {
+  return {
+    hero: game.customArt?.hero ?? game.art?.hero,
+    logo: game.customArt?.logo ?? game.art?.logo,
+    icon: game.customArt?.icon ?? game.art?.icon,
+    header: game.art?.header,
+    capsule: game.art?.capsule
+  }
+}

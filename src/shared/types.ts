@@ -53,6 +53,10 @@ export interface Settings {
   /** Zoom factor of the whole window, one of UI_SCALES. */
   uiScale: UiScale
   cardSize: CardSize
+  /** Details left off Store cards. */
+  cardHidden: CardField[]
+  /** Leave games already in the library out of the Store. */
+  hideOwned: boolean
   /** Tighter rows in Downloads, the Library list and Forum search. */
   compactRows: boolean
   motion: MotionPreference
@@ -96,6 +100,8 @@ export const DEFAULT_SETTINGS: Settings = {
   mica: false,
   uiScale: 1,
   cardSize: 'medium',
+  cardHidden: [],
+  hideOwned: false,
   compactRows: false,
   motion: 'system',
   startPage: 'store',
@@ -152,6 +158,10 @@ export type SortOption =
   | 'reviews'
   | 'release-new'
   | 'name'
+
+/** Optional details on a Store card. */
+export const CARD_FIELDS = ['year', 'reviews', 'check', 'tags', 'owned'] as const
+export type CardField = (typeof CARD_FIELDS)[number]
 
 export const SORT_OPTIONS: readonly SortOption[] = ['relevance', 'top-sellers', 'reviews', 'release-new', 'name']
 
@@ -658,9 +668,15 @@ export interface LibraryArt {
 /** How the launch target was picked. */
 export type ExecutableSource = 'steam' | 'guess' | 'user'
 
+/** Library images a user can replace: the banner behind the title, the logo over it, the list icon. */
+export const ART_KINDS = ['hero', 'logo', 'icon'] as const
+export type ArtKind = (typeof ART_KINDS)[number]
+
 export interface LibraryGame {
   id: string
   name: string
+  /** The name Scout found, kept once the user renames the game. */
+  originalName?: string
   appId?: number
   version?: string
   flavor?: string
@@ -679,6 +695,8 @@ export interface LibraryGame {
   /** gbe_fork state copied from the download, when it was patched. */
   emulator?: EmulatorRecord['state']
   art?: LibraryArt
+  /** Images the user picked, as scout-art: URLs. Saved as file names in the library-art folder. */
+  customArt?: Partial<Record<ArtKind, string>>
   /** Live, not saved: the game process Scout started is still running. */
   running?: boolean
   /** Live, not saved: false when the folder was moved or deleted. */

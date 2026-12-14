@@ -7,6 +7,7 @@ import { api, errorInfo } from '@renderer/lib/api'
 import { hasFilters, parseBrowse, toParams } from '@renderer/lib/browseParams'
 import { formatNumber } from '@renderer/lib/format'
 import { useSettings } from '@renderer/lib/settings'
+import { useLibrary } from '@renderer/lib/library'
 import { SavedFilters, SortSelect, TagRow, useTags } from '@renderer/components/FilterBar'
 import { GameCard, GameCardSkeleton } from '@renderer/components/GameCard'
 import { Spinner, StatePanel, SteamErrorState } from '@renderer/components/ui'
@@ -94,6 +95,15 @@ export function BrowsePage(): ReactNode {
     return out
   }, [results.data])
 
+  // With "Hide games in your library" on, owned games drop out of the grid.
+  const library = useLibrary()
+  const shown = useMemo(() => {
+    if (!settings.hideOwned) return games
+    const owned = new Set(library.map((entry) => entry.appId))
+    return games.filter((game) => !owned.has(game.appId))
+  }, [games, library, settings.hideOwned])
+  const hiddenOwned = games.length - shown.length
+
   const total = results.data?.pages[0]?.total
   // The count names what narrows it: "104 results for "Hades" in Action".
   const tags = useTags()
@@ -175,7 +185,7 @@ export function BrowsePage(): ReactNode {
     body = (
       <>
         <div className="game-grid">
-          {games.map((g) => (
+          {shown.map((g) => (
             <GameCard key={g.appId} game={g} />
           ))}
         </div>
@@ -187,7 +197,10 @@ export function BrowsePage(): ReactNode {
               Load more
             </button>
           ) : !hasNextPage ? (
-            <span>End of results</span>
+            <span>
+              End of results
+              {hiddenOwned > 0 && `. ${hiddenOwned} ${hiddenOwned === 1 ? 'game' : 'games'} in your library hidden.`}
+            </span>
           ) : null}
         </div>
       </>

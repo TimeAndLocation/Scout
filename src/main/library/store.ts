@@ -1,11 +1,11 @@
 import { app, BrowserWindow, dialog, shell } from 'electron'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { lstat, readdir, stat } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { rankExecutables, sameTitle } from '@shared/library'
 import { IPC } from '@shared/ipc'
-import type { DownloadEntry, FolderSize, GameExecutable, LibraryGame } from '@shared/types'
+import { ART_KINDS, type ArtKind, type DownloadEntry, type FolderSize, type GameExecutable, type LibraryGame } from '@shared/types'
 import { findAppId, libraryArt } from '../services/steam/library'
 import { FolderSizeCache } from './folderSize'
 
@@ -103,8 +103,16 @@ export function loadLibrary(downloads: DownloadEntry[]): void {
   void refreshArt()
 }
 
+/** The game as the renderer sees it: live state added, picked images as scout-art: URLs. */
+function listed(game: LibraryGame): LibraryGame {
+  const customArt = game.customArt
+    ? Object.fromEntries(Object.entries(game.customArt).map(([kind, file]) => [kind, `${ART_SCHEME}://art/${file}`]))
+    : undefined
+  return { ...game, customArt, running: running.has(game.id), installed: existsSync(game.folder) }
+}
+
 export function listLibrary(): LibraryGame[] {
-  return games.map((game) => ({ ...game, running: running.has(game.id), installed: existsSync(game.folder) }))
+  return games.map(listed)
 }
 
 function find(id: unknown): LibraryGame {
@@ -246,7 +254,7 @@ export async function setExecutable(id: string, path: string): Promise<LibraryGa
   const steam = game.art?.steamExecutables?.some((target) => rel.toLowerCase().endsWith(target.toLowerCase()))
   Object.assign(game, { executable: rel, executableSource: steam ? 'steam' : 'user' })
   changed()
-  return game
+  return listed(game)
 }
 
 export async function browseExecutable(id: string, win: BrowserWindow | undefined): Promise<LibraryGame | undefined> {
@@ -305,7 +313,115 @@ export function setFavorite(id: string, favorite: boolean): LibraryGame {
   const game = find(id)
   game.favorite = favorite === true
   changed()
-  return game
+  return listed(game)
+}
+
+/** Renames the game. An empty name, or the original one, goes back to the name Scout found. */
+export function renameGame(id: string, raw: unknown): LibraryGame {
+  const game = find(id)
+  const name = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, 120) : ''
+  const original = game.originalName ?? game.name
+  if (!name || name === original) {
+    game.name = original
+    delete game.originalName
+  } else {
+    game.originalName = original
+    game.name = name
+  }
+  changed()
+  return listed(game)
+}
+
+// ---------------------------------------------------------------- custom art
+
+/** Serves picked images to the renderer, which cannot read files itself. */
+export const ART_SCHEME = 'scout-art'
+const ART_FILE = /^[a-z0-9]{2,40}-(hero|logo|icon)-[a-z0-9]+\.(png|jpg|gif|webp)$/
+const ART_MAX_BYTES = 30 * 1024 * 1024
+const artDir = (): string => join(app.getPath('userData'), 'library-art')
+
+/** The file behind a scout-art://art/<file> URL, or undefined for anything else. */
+export function artFilePath(url: string): string | undefined {
+  const { host, pathname } = new URL(url)
+  const file = decodeURIComponent(pathname.slice(1))
+  return host === 'art' && ART_FILE.test(file) ? join(artDir(), file) : undefined
+}
+
+/** The image type from the file's first bytes, so a renamed file of another kind is refused. */
+function imageType(head: Buffer): 'png' | 'jpg' | 'gif' | 'webp' | undefined {
+  if (head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png'
+  if (head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'jpg'
+  if (head.subarray(0, 4).toString('latin1') === 'GIF8') return 'gif'
+  if (head.subarray(0, 4).toString('latin1') === 'RIFF' && head.subarray(8, 12).toString('latin1') === 'WEBP') return 'webp'
+  return undefined
+}
+
+function artKind(kind: unknown): ArtKind {
+  if (!ART_KINDS.includes(kind as ArtKind)) throw new Error('Unknown kind of artwork.')
+  return kind as ArtKind
+}
+
+async function dropArt(game: LibraryGame, kind: ArtKind): Promise<void> {
+  const file = game.customArt?.[kind]
+  if (!file) return
+  delete game.customArt![kind]
+  if (!Object.keys(game.customArt!).length) delete game.customArt
+  if (ART_FILE.test(file)) await rm(join(artDir(), file), { force: true }).catch(() => undefined)
+}
+
+async function saveArt(game: LibraryGame, kind: ArtKind, data: Buffer, type: string): Promise<LibraryGame> {
+  await mkdir(artDir(), { recursive: true })
+  // A new name each time, so the renderer never shows a cached old image.
+  const file = `${game.id}-${kind}-${Date.now().toString(36)}.${type}`
+  await writeFile(join(artDir(), file), data)
+  await dropArt(game, kind)
+  game.customArt = { ...game.customArt, [kind]: file }
+  changed()
+  return listed(game)
+}
+
+/** Shows an image picker and copies the chosen file into Scout as that artwork. */
+export async function chooseArt(id: string, rawKind: unknown, win: BrowserWindow | undefined): Promise<LibraryGame | undefined> {
+  const game = find(id)
+  const kind = artKind(rawKind)
+  const titles: Record<ArtKind, string> = { hero: 'Choose a banner', logo: 'Choose a logo', icon: 'Choose an icon' }
+  const options: Electron.OpenDialogOptions = {
+    title: titles[kind],
+    properties: ['openFile'],
+    filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }]
+  }
+  const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+  const path = result.canceled ? undefined : result.filePaths[0]
+  if (!path) return
+  const info = await stat(path)
+  if (info.size > ART_MAX_BYTES) throw new Error('That image is over 30 MB. Pick a smaller one.')
+  const handle = await open(path, 'r')
+  let data: Buffer
+  try {
+    data = await handle.readFile()
+  } finally {
+    await handle.close()
+  }
+  const type = imageType(data.subarray(0, 16))
+  if (!type) throw new Error('That file is not a PNG, JPEG, GIF or WebP image.')
+  return saveArt(game, kind, data, type)
+}
+
+/** Uses the icon Windows shows for the game's executable as its list icon. */
+export async function iconFromExecutable(id: string): Promise<LibraryGame> {
+  const game = find(id)
+  const path = game.executable ? join(game.folder, game.executable) : undefined
+  if (!path || !existsSync(path)) throw new Error('Choose the executable first. The icon comes from it.')
+  const icon = await app.getFileIcon(path, { size: 'large' })
+  if (icon.isEmpty()) throw new Error('That executable has no icon.')
+  return saveArt(game, 'icon', icon.toPNG(), 'png')
+}
+
+export async function resetArt(id: string, rawKind: unknown): Promise<LibraryGame> {
+  const game = find(id)
+  await dropArt(game, artKind(rawKind))
+  changed()
+  return listed(game)
 }
 
 /** Removes the game from the library. With `deleteFiles`, its folder goes to the Recycle Bin. */
@@ -319,6 +435,7 @@ export async function removeGame(id: string, deleteFiles: boolean): Promise<void
   }
   games = games.filter((item) => item !== game)
   sizes().forget(game.folder)
+  for (const kind of ART_KINDS) await dropArt(game, kind)
   changed()
 }
 
@@ -342,7 +459,7 @@ export async function addFolder(win: BrowserWindow | undefined): Promise<Library
   const info = await lstat(folder)
   if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Choose a real folder, not a link.')
   const already = games.find((game) => resolve(game.folder) === resolve(folder))
-  if (already) return already
+  if (already) return listed(already)
   // "Hades v1.38290" and "Hades (2)" are still Hades.
   const name = basename(folder).replace(/\s*\(\d+\)$/, '').replace(/[\s._-]+v?\d+(?:[._]\d+)+.*$/i, '').trim() || basename(folder)
   const appId = await findAppId(name, sameTitle).catch(() => undefined)
@@ -350,7 +467,7 @@ export async function addFolder(win: BrowserWindow | undefined): Promise<Library
   games.unshift(game)
   changed()
   await prepare(game)
-  return game
+  return listed(game)
 }
 
 /** Fetches artwork for every game again. */

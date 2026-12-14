@@ -7,7 +7,9 @@ import {
   FileCog,
   FolderOpen,
   FolderPlus,
+  Image as ImageIcon,
   Library,
+  Pencil,
   Play,
   RefreshCw,
   Search,
@@ -18,11 +20,11 @@ import {
   Trash2,
   X
 } from 'lucide-react'
-import type { GameExecutable, LibraryGame } from '@shared/types'
+import type { ArtKind, GameExecutable, LibraryGame } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { formatBytes } from '@renderer/lib/downloads'
 import { formatDate, middlePath } from '@renderer/lib/format'
-import { formatPlayed, formatPlaytime, remember, remembered, useLibrary, useLibraryReady } from '@renderer/lib/library'
+import { formatPlayed, formatPlaytime, gameArt, remember, remembered, useLibrary, useLibraryReady } from '@renderer/lib/library'
 import { useDismiss } from '@renderer/lib/useDismiss'
 import { useSetCrumb } from '@renderer/lib/crumb'
 import { useSettings } from '@renderer/lib/settings'
@@ -55,7 +57,8 @@ function sortGames(list: LibraryGame[], sort: Sort): LibraryGame[] {
 
 function GameIcon({ game, size = 20 }: { game: LibraryGame; size?: number }): ReactNode {
   const [broken, setBroken] = useState(false)
-  const src = game.art?.icon
+  const src = gameArt(game).icon
+  useEffect(() => setBroken(false), [src])
   if (src && !broken) {
     return <img className="lib-icon" src={src} alt="" width={size} height={size} onError={() => setBroken(true)} />
   }
@@ -239,19 +242,159 @@ function RemoveDialog({ game, onClose, onRemoved }: { game: LibraryGame; onClose
   )
 }
 
+function RenameDialog({ game, onClose }: { game: LibraryGame; onClose(): void }): ReactNode {
+  const [name, setName] = useState(game.name)
+  const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const original = game.originalName
+
+  // The dialog focuses itself on open; take focus back for the field on the next frame.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => inputRef.current?.select())
+    return () => cancelAnimationFrame(frame)
+  }, [])
+
+  async function save(next: string): Promise<void> {
+    setBusy(true)
+    setError(undefined)
+    try {
+      await api.library.rename(game.id, next)
+      onClose()
+    } catch (err) {
+      setError(errorInfo(err).message)
+      setBusy(false)
+    }
+  }
+
+  const trimmed = name.trim()
+  return (
+    <Dialog
+      title="Rename game"
+      sub="The name the Library shows. Store pages and downloads keep Steam's name."
+      onClose={onClose}
+      footer={
+        <>
+          {original && (
+            <button className="btn ghost" onClick={() => void save('')} disabled={busy}>
+              Use the original name
+            </button>
+          )}
+          <span className="spacer" />
+          <button className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" type="submit" form="rename-form" disabled={busy || !trimmed || trimmed === game.name}>
+            Save
+          </button>
+        </>
+      }
+    >
+      {error && <p className="form-error">{error}</p>}
+      <form
+        id="rename-form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (trimmed && trimmed !== game.name) void save(trimmed)
+        }}
+      >
+        <input ref={inputRef} className="input" value={name} maxLength={120} aria-label="Name" onChange={(event) => setName(event.target.value)} />
+      </form>
+      {original && <p className="muted rename-original">Originally "{original}".</p>}
+    </Dialog>
+  )
+}
+
+const ART_ROWS: Array<{ kind: ArtKind; label: string; hint: string }> = [
+  { kind: 'hero', label: 'Banner', hint: 'The wide image at the top. About 3840 by 1240 pixels stays sharp.' },
+  { kind: 'logo', label: 'Logo', hint: 'Drawn over the banner, bottom left. A PNG with a transparent background works best.' },
+  { kind: 'icon', label: 'Icon', hint: 'Shown in the game list. Square images work best.' }
+]
+
+function ArtworkDialog({ game, onClose }: { game: LibraryGame; onClose(): void }): ReactNode {
+  const [busy, setBusy] = useState<string>()
+  const [error, setError] = useState<string>()
+  const art = gameArt(game)
+
+  async function run(key: string, task: () => Promise<unknown>): Promise<void> {
+    setBusy(key)
+    setError(undefined)
+    try {
+      await task()
+    } catch (err) {
+      setError(errorInfo(err).message)
+    } finally {
+      setBusy(undefined)
+    }
+  }
+
+  return (
+    <Dialog
+      title="Artwork"
+      sub={`Images for ${game.name} in the Library. Scout keeps a copy, so the original file can move.`}
+      onClose={onClose}
+      size="lg"
+      footer={
+        <>
+          <span className="spacer" />
+          <button className="btn primary" onClick={onClose}>
+            Done
+          </button>
+        </>
+      }
+    >
+      {error && <p className="form-error">{error}</p>}
+      <div className="art-rows">
+        {ART_ROWS.map(({ kind, label, hint }) => {
+          const custom = game.customArt?.[kind]
+          const steam = game.art?.[kind]
+          const src = art[kind]
+          return (
+            <div key={kind} className="art-row">
+              <div className="art-preview" data-kind={kind}>
+                {src ? <img src={src} alt="" /> : <span>{kind === 'icon' ? game.name.charAt(0).toUpperCase() : 'None'}</span>}
+              </div>
+              <div className="art-row-text">
+                <strong>
+                  {label}
+                  <span className={`badge${custom ? ' info' : ''}`}>{custom ? 'Your image' : steam ? 'From Steam' : 'None'}</span>
+                </strong>
+                <p>{hint}</p>
+                <div className="art-row-actions">
+                  <button className="btn sm" disabled={!!busy} onClick={() => void run(`${kind}:choose`, () => api.library.chooseArt(game.id, kind))}>
+                    {busy === `${kind}:choose` ? <Spinner /> : <ImageIcon size={14} />} Choose image…
+                  </button>
+                  {kind === 'icon' && game.executable && (
+                    <button className="btn sm ghost" disabled={!!busy} onClick={() => void run('icon:exe', () => api.library.iconFromExe(game.id))}>
+                      {busy === 'icon:exe' && <Spinner />} Use the game's own icon
+                    </button>
+                  )}
+                  {custom && (
+                    <button className="btn sm ghost" disabled={!!busy} onClick={() => void run(`${kind}:reset`, () => api.library.resetArt(game.id, kind))}>
+                      {steam ? 'Use Steam art' : 'Remove'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </Dialog>
+  )
+}
+
 // ---------------------------------------------------------------- viewer
 
 function Hero({ game }: { game: LibraryGame }): ReactNode {
   const [heroBroken, setHeroBroken] = useState(false)
   const [logoBroken, setLogoBroken] = useState(false)
-  useEffect(() => {
-    setHeroBroken(false)
-    setLogoBroken(false)
-  }, [game.id])
-  const art = game.art
-  const hero = !heroBroken ? art?.hero : undefined
-  const fallback = !hero ? (art?.header ?? art?.capsule) : undefined
-  const logo = art?.logo && !logoBroken ? art.logo : undefined
+  const art = gameArt(game)
+  useEffect(() => setHeroBroken(false), [art.hero])
+  useEffect(() => setLogoBroken(false), [art.logo])
+  const hero = !heroBroken ? art.hero : undefined
+  const fallback = !hero ? (art.header ?? art.capsule) : undefined
+  const logo = art.logo && !logoBroken ? art.logo : undefined
 
   return (
     <div className={`lib-hero${hero ? '' : ' plain'}`}>
@@ -269,7 +412,15 @@ function Hero({ game }: { game: LibraryGame }): ReactNode {
   )
 }
 
-function Manage({ game, onExecutable, onRemove }: { game: LibraryGame; onExecutable(): void; onRemove(): void }): ReactNode {
+interface ManageProps {
+  game: LibraryGame
+  onExecutable(): void
+  onRemove(): void
+  onRename(): void
+  onArtwork(): void
+}
+
+function Manage({ game, onExecutable, onRemove, onRename, onArtwork }: ManageProps): ReactNode {
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
   const ref = useDismiss(open, close)
@@ -302,6 +453,8 @@ function Manage({ game, onExecutable, onRemove }: { game: LibraryGame; onExecuta
       </button>
       {open && (
         <div className="popover lib-menu" role="menu">
+          {item('Rename…', <Pencil size={15} />, onRename)}
+          {item('Artwork…', <ImageIcon size={15} />, onArtwork)}
           {item('Choose executable…', <FileCog size={15} />, onExecutable)}
           {item('Show in folder', <FolderOpen size={15} />, () => api.library.reveal(game.id))}
           {game.appId && item('Store page', <ShoppingBag size={15} />, () => navigate(`/game/${game.appId}`))}
@@ -464,7 +617,7 @@ function AboutCard({ appId }: { appId: number }): ReactNode {
 
 function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void }): ReactNode {
   useSetCrumb(game.name)
-  const [dialog, setDialog] = useState<'exe' | 'remove'>()
+  const [dialog, setDialog] = useState<'exe' | 'remove' | 'rename' | 'art'>()
   const [favError, setFavError] = useState<string>()
   const viewRef = useRef<HTMLElement>(null)
   const heroRef = useRef<HTMLDivElement>(null)
@@ -534,7 +687,13 @@ function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void })
         >
           <Star size={18} fill={game.favorite ? 'currentColor' : 'none'} />
         </button>
-        <Manage game={game} onExecutable={() => setDialog('exe')} onRemove={() => setDialog('remove')} />
+        <Manage
+          game={game}
+          onExecutable={() => setDialog('exe')}
+          onRemove={() => setDialog('remove')}
+          onRename={() => setDialog('rename')}
+          onArtwork={() => setDialog('art')}
+        />
       </div>
 
       {game.installed === false && (
@@ -566,6 +725,8 @@ function GameView({ game, onRemoved }: { game: LibraryGame; onRemoved(): void })
       </div>
 
       {dialog === 'exe' && <ExecutableDialog game={game} onClose={() => setDialog(undefined)} />}
+      {dialog === 'rename' && <RenameDialog game={game} onClose={() => setDialog(undefined)} />}
+      {dialog === 'art' && <ArtworkDialog game={game} onClose={() => setDialog(undefined)} />}
       {dialog === 'remove' && (
         <RemoveDialog
           game={game}
@@ -607,7 +768,7 @@ export function LibraryPage(): ReactNode {
     const term = query.trim().toLowerCase()
     const list = games.filter(
       (game) =>
-        (!term || game.name.toLowerCase().includes(term)) &&
+        (!term || game.name.toLowerCase().includes(term) || !!game.originalName?.toLowerCase().includes(term)) &&
         (filter !== 'favorites' || game.favorite) &&
         (filter !== 'played' || !!game.lastPlayedAt)
     )

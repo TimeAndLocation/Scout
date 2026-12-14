@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { AppError, IPC, type IpcResult } from '@shared/ipc'
-import { NAV_ITEMS, SORT_OPTIONS, UI_SCALES, type BrowseQuery, type DownloadRequest, type NavItem, type ReviewFilter, type ReviewSort, type SavedFilter, type Settings, type UiScale } from '@shared/types'
+import { CARD_FIELDS, NAV_ITEMS, SORT_OPTIONS, UI_SCALES, type BrowseQuery, type DownloadRequest, type NavItem, type ReviewFilter, type ReviewSort, type SavedFilter, type Settings, type UiScale } from '@shared/types'
 import * as availability from './availability/service'
 import { cachedChecks, clearCheckIndex } from './availability/checkIndex'
 import { getAuthStatus, logout, openLoginWindow } from './availability/csrin/client'
@@ -34,7 +34,11 @@ import { openTorrent, torrentClients } from './downloads/torrent'
 import {
   addFolder,
   browseExecutable,
+  chooseArt,
   gameExecutables,
+  iconFromExecutable,
+  renameGame,
+  resetArt,
   gameFolderSize,
   launchGame,
   listLibrary,
@@ -108,6 +112,8 @@ function settingsPatch(raw: Partial<Settings>): Partial<Settings> {
   if (typeof raw.gameTint === 'boolean') patch.gameTint = raw.gameTint
   if (typeof raw.mica === 'boolean') patch.mica = raw.mica
   if (UI_SCALES.includes(raw.uiScale as UiScale)) patch.uiScale = raw.uiScale
+  if (Array.isArray(raw.cardHidden)) patch.cardHidden = [...new Set(raw.cardHidden)].filter((field) => CARD_FIELDS.includes(field))
+  if (typeof raw.hideOwned === 'boolean') patch.hideOwned = raw.hideOwned
   if (raw.cardSize === 'small' || raw.cardSize === 'medium' || raw.cardSize === 'large') patch.cardSize = raw.cardSize
   if (typeof raw.compactRows === 'boolean') patch.compactRows = raw.compactRows
   if (raw.motion === 'system' || raw.motion === 'reduce' || raw.motion === 'full') patch.motion = raw.motion
@@ -215,6 +221,10 @@ export function registerIpc(): void {
   handle(IPC.libraryAddFolder, (e) => addFolder(BrowserWindow.fromWebContents(e.sender) ?? undefined))
   handle(IPC.libraryRefresh, () => refreshLibrary())
   handle(IPC.librarySize, (_e, value: string) => gameFolderSize(id(value)))
+  handle(IPC.libraryRename, (_e, value: string, name: string) => renameGame(id(value), name))
+  handle(IPC.libraryChooseArt, (e, value: string, kind: string) => chooseArt(id(value), kind, BrowserWindow.fromWebContents(e.sender) ?? undefined))
+  handle(IPC.libraryIconFromExe, (_e, value: string) => iconFromExecutable(id(value)))
+  handle(IPC.libraryResetArt, (_e, value: string, kind: string) => resetArt(id(value), kind))
 
   handle(IPC.torrentClients, (_e, refresh?: boolean) => torrentClients(refresh === true))
   handle(IPC.torrentOpen, (_e, url: string, client: string) => openTorrent(url, client))

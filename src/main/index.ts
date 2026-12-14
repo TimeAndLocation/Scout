@@ -1,12 +1,13 @@
-import { app, BrowserWindow, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, nativeTheme, net, protocol, shell } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { release } from 'node:os'
 import { chromeColors } from '@shared/theme'
 import { UI_SCALES, type Settings } from '@shared/types'
 import { refreshBrowserLayout } from './downloads/inAppBrowser'
 import { registerIpc } from './ipc'
 import { listDownloads, loadDownloads } from './downloads/manager'
-import { loadLibrary } from './library/store'
+import { ART_SCHEME, artFilePath, loadLibrary } from './library/store'
 import { configureEncryptedDns, disableQuic } from './services/dns'
 import { getSettings, loadSettings, onSettingsChange, updateSettings } from './services/settings'
 
@@ -125,8 +126,15 @@ function createWindow(): void {
   })
 }
 
+// Library images the user picked are served from userData through this scheme.
+protocol.registerSchemesAsPrivileged([{ scheme: ART_SCHEME, privileges: { standard: true, secure: true } }])
+
 app.whenReady().then(() => {
   app.setAppUserModelId('dev.local.scout')
+  protocol.handle(ART_SCHEME, (request) => {
+    const path = artFilePath(request.url)
+    return path ? net.fetch(pathToFileURL(path).toString()) : new Response(null, { status: 404 })
+  })
   void configureEncryptedDns()
   loadSettings()
   loadDownloads()

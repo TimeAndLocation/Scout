@@ -3,6 +3,7 @@ import type {
   AvailabilityProgress,
   AvailabilityResult,
   ArtColor,
+  ArtKind,
   AvailabilitySummary,
   BrowsePage,
   BrowseQuery,
@@ -89,6 +90,10 @@ export const IPC = {
   libraryAddFolder: 'library:add-folder',
   libraryRefresh: 'library:refresh',
   librarySize: 'library:size',
+  libraryRename: 'library:rename',
+  libraryChooseArt: 'library:choose-art',
+  libraryIconFromExe: 'library:icon-from-exe',
+  libraryResetArt: 'library:reset-art',
 
   torrentClients: 'torrent:clients',
   torrentOpen: 'torrent:open',
@@ -216,6 +221,14 @@ export interface AppApi {
     refresh(): Promise<LibraryGame[]>
     /** Disk space the game folder takes. Cached for a day. */
     size(id: string): Promise<FolderSize>
+    /** Renames the game. An empty name goes back to the one Scout found. */
+    rename(id: string, name: string): Promise<LibraryGame>
+    /** Shows an image picker and uses the file for that artwork. Resolves with undefined when cancelled. */
+    chooseArt(id: string, kind: ArtKind): Promise<LibraryGame | undefined>
+    /** Uses the icon of the game's executable as its list icon. */
+    iconFromExe(id: string): Promise<LibraryGame>
+    /** Drops the picked image, going back to Steam's art. */
+    resetArt(id: string, kind: ArtKind): Promise<LibraryGame>
     /** Subscribe to library changes. Returns an unsubscribe function. */
     onChanged(listener: (games: LibraryGame[]) => void): () => void
   }

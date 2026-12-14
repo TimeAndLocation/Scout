@@ -1,9 +1,10 @@
 import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ThumbsDown, ThumbsUp } from 'lucide-react'
-import type { GameSummary } from '@shared/types'
+import type { CardField, GameSummary } from '@shared/types'
 import { formatRelative, releaseYear, reviewBand } from '@renderer/lib/format'
 import { useLibrary } from '@renderer/lib/library'
+import { useSettings } from '@renderer/lib/settings'
 import { useCachedChecks } from '@renderer/lib/useAvailability'
 import { useTags } from './FilterBar'
 
@@ -17,11 +18,15 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
     const img = imgRef.current
     if (img?.complete && img.naturalWidth > 0) setLoaded(true)
   }, [src])
-  const year = releaseYear(game.releaseDate)
+  const { settings } = useSettings()
+  const shows = (field: CardField): boolean => !settings.cardHidden?.includes(field)
+  const year = shows('year') ? releaseYear(game.releaseDate) : undefined
   const review = game.review?.tone !== 'none' ? game.review : undefined
   const band = reviewBand(review?.percent, review?.tone)
-  const owned = useLibrary().some((entry) => entry.appId === game.appId)
-  const check = useCachedChecks()[game.appId]
+  const inLibrary = useLibrary().some((entry) => entry.appId === game.appId)
+  const owned = shows('owned') && inLibrary
+  const cachedCheck = useCachedChecks()[game.appId]
+  const check = shows('check') ? cachedCheck : undefined
   const found = check?.status === 'found'
   // The check result sits in the meta row under the title, never on the art.
   const checked = check ? formatRelative(check.checkedAt)?.replace(/\bminutes?\b/, 'min') : undefined
@@ -32,7 +37,7 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
     ? `${found ? `${check.builds} ${check.builds === 1 ? 'build' : 'builds'} on cs.rin.ru` : 'No builds on cs.rin.ru'}, checked ${formatRelative(check.checkedAt)}`
     : undefined
   const tags = useTags()
-  const tagNames = game.tagIds
+  const tagNames = (shows('tags') ? game.tagIds : [])
     .map((id) => tags.find((tag) => tag.id === id)?.name)
     .filter((name): name is string => !!name)
     .slice(0, 3)
@@ -85,16 +90,17 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
         <div className="title" title={game.name}>
           {game.name}
         </div>
+        {(year || checkShort || shows('reviews')) && (
         <div className="tile-meta">
           <span className="tile-meta-start">
-            <span>{year}</span>
+            {year && <span>{year}</span>}
             {checkShort && (
               <span className="tile-check" title={checkLong}>
                 {checkShort}
               </span>
             )}
           </span>
-          {review?.percent !== undefined ? (
+          {!shows('reviews') ? null : review?.percent !== undefined ? (
             <span className={`tile-score ${band}`} title={`${review.label}, ${review.percent}% positive`} aria-label={`${review.percent}% positive, ${review.label}`}>
               {band === 'negative' ? (
                 <ThumbsDown size={13} strokeWidth={2.25} />
@@ -110,6 +116,7 @@ function GameCardImpl({ game }: { game: GameSummary }): ReactNode {
             <span className="tile-score muted">No reviews</span>
           )}
         </div>
+        )}
       </div>
     </Link>
   )

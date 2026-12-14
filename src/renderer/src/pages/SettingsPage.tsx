@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, ChevronUp, ExternalLink, GripVertical, Monitor, Moon, Sun } from 'lucide-react'
-import { DEFAULT_SETTINGS, UI_SCALES, type AccentName, type NavItem, type CardSize, type MotionPreference, type StartPage, type ThemePreference, type ToneName, type UiScale } from '@shared/types'
+import { CARD_FIELDS, DEFAULT_SETTINGS, UI_SCALES, type AccentName, type CardField, type NavItem, type CardSize, type MotionPreference, type StartPage, type ThemePreference, type ToneName, type UiScale } from '@shared/types'
 import { ACCENT_NAMES, ACCENTS, lightAccentLightness, TONE_NAMES, TONES } from '@shared/theme'
 import type { EmulatorRelease } from '@shared/types'
 import { api, errorInfo, type ErrorInfo } from '@renderer/lib/api'
@@ -171,6 +171,14 @@ function AppearanceSettings(): ReactNode {
   )
 }
 
+const CARD_FIELD_LABELS: Record<CardField, string> = {
+  year: 'Release year',
+  reviews: 'Review score',
+  check: 'cs.rin.ru result',
+  tags: 'Tags on hover',
+  owned: 'In library badge'
+}
+
 function LayoutSettings(): ReactNode {
   const { settings, update } = useSettings()
   return (
@@ -208,6 +216,40 @@ function LayoutSettings(): ReactNode {
               { value: 'large', label: 'Large' }
             ]}
           />
+        </div>
+      </div>
+      <div className="setting has-extra">
+        <div className="label">
+          <strong>Card details</strong>
+          <p>What Store cards show besides the art and title.</p>
+        </div>
+        <div className="setting-extra row" role="group" aria-label="Card details">
+          {CARD_FIELDS.map((field) => {
+            const on = !settings.cardHidden.includes(field)
+            return (
+              <button
+                key={field}
+                type="button"
+                className="chip"
+                aria-pressed={on}
+                onClick={() =>
+                  void update({ cardHidden: on ? [...settings.cardHidden, field] : settings.cardHidden.filter((other) => other !== field) })
+                }
+              >
+                {on && <Check size={13} strokeWidth={2.75} aria-hidden />}
+                {CARD_FIELD_LABELS[field]}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      <div className="setting">
+        <div className="label">
+          <strong>Hide games in your library</strong>
+          <p>Leave games you already have out of the Store, so only new ones show.</p>
+        </div>
+        <div className="control">
+          <Switch label="Hide games in your library" checked={settings.hideOwned} onChange={(hideOwned) => void update({ hideOwned })} />
         </div>
       </div>
       <div className="setting">
