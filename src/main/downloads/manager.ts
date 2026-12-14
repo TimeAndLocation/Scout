@@ -1,28 +1,33 @@
 import { app, BrowserWindow, dialog, shell } from 'electron'
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, rm, rmdir, stat } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
-import { archiveFiles, findPasswords, isCleanSteamFiles, mirrorParts, passwordsToTry, volumesToOpen } from '@shared/downloads'
+import { basename, isAbsolute, join } from 'node:path'
+import {
+  archiveFiles, findPasswords, isCleanSteamFiles, mirrorParts, partLinks, passwordsToTry, volumeOf, volumesToOpen, type PartLink
+} from '@shared/downloads'
 import { supportedHost } from '@shared/hosts'
 import { IPC } from '@shared/ipc'
-import type { DownloadEntry, DownloadLink, DownloadRequest, DownloadSource, InAppBrowserState, LinkKind } from '@shared/types'
+import type { DownloadEntry, DownloadLink, DownloadRequest, DownloadSource, DownloadStatus, InAppBrowserState, LinkKind } from '@shared/types'
 import { getSettings, updateSettings } from '../services/settings'
 import { downloadBlockedMessage, looksBlocked } from './antivirus'
 import { extract, NeedsSevenZip } from './archive'
 import { applyEmulator, restoreEmulator } from './emulator'
 import { needsResolving, ResolveError, resolveSource, type LinkedFile, type ResolvedFile, type SourceOutcome } from './hosts'
 import {
+  browserEntryId,
   currentBrowserDownloadInfo,
   getBrowserState,
   openInAppBrowser,
   setBrowserCaptureHandler,
   type BrowserCaptureContext,
-  type CapturedBrowserDownload
+  type CapturedBrowserDownload,
+  type CapturePlacement
 } from './inAppBrowser'
 import { MAX_RETRIES, retryDelay } from './resume'
 import { checkedFolder, inside, safeName, webUrl } from './safety'
 import { HttpError, RetryableError, transfer } from './transfer'
 import { verifyFile } from './verify'
+import { moreVolumes } from './volumes'
 import { addFromDownload } from '../library/store'
 
 // Owns the Downloads list: resolves file-host links, runs transfers with
@@ -38,15 +43,19 @@ const MAX_PARTS = 500
 /** Statuses a resolved URL answers with once it has expired. */
 const EXPIRED = new Set([401, 403, 404, 410])
 
-interface BrowserTransferControl {
-  pause(): void
-  resume(): void
-  cancel(): void
-}
+/** Statuses a browser capture may add a part to. */
+const JOINABLE = new Set<DownloadStatus>(['queued', 'downloading', 'paused', 'failed', 'browser'])
 
 let entries: DownloadEntry[] = []
 const jobs = new Map<string, AbortController>()
-const browserControls = new Map<string, BrowserTransferControl>()
+/** Files Scout's browser is downloading for an entry, by part index. */
+const browserItems = new Map<string, Map<number, Electron.DownloadItem>>()
+/** Entries the user is cancelling, so browser items that stop do not report it twice. */
+const cancelling = new Set<string>()
+/** Bytes of the part Scout's own downloader is fetching for an entry. */
+const directBytes = new Map<string, number>()
+/** Why a part went to the browser, and where it opened, for the waiting notice. */
+const browserReasons = new Map<string, { reason: string; where: 'in-app' | 'external' }>()
 let persistTimer: NodeJS.Timeout | undefined
 let broadcastTimer: NodeJS.Timeout | undefined
 
@@ -141,6 +150,24 @@ export function loadDownloads(): void {
     const legacy = entry as DownloadEntry & { urls?: string[] }
     entry.sources ??= (legacy.urls ?? [entry.sourceUrl]).map((url) => ({ url }))
     delete legacy.urls
+    // Lists saved before parts could finish out of order kept only `files`, in part order.
+    if (!entry.sources.some((source) => source.file)) {
+      entry.files.forEach((file, index) => {
+        if (entry.sources[index]) entry.sources[index].file = file
+      })
+    }
+    for (const [index, source] of entry.sources.entries()) {
+      if (!source.capturing) continue
+      delete source.capturing
+      // Only the part `resume` points at can continue its browser download. The others start over.
+      if (!source.file && source.name && entry.resume?.part !== index) {
+        try {
+          rmSync(inside(partDir(entry), `${safeName(source.name)}.download`), { force: true })
+        } catch {
+          /* nothing to clean up */
+        }
+      }
+    }
     entry.stage = undefined
     if (!RUNNING.has(entry.status)) continue
     // Scout closed mid-way. The partial file stays, so it can continue later.
@@ -288,15 +315,19 @@ export async function openBrowserDownload(request: DownloadRequest, preferredWin
   const url = webUrl(chosen.url).href
   const appId = Number.isSafeInteger(request.appId) && request.appId! > 0 ? request.appId : undefined
   const root = await downloadFolder()
+  const set = partLinks(links, request.selected)
+  for (const part of set?.parts ?? []) webUrl(part.url)
   const context: BrowserCaptureContext = {
     game: text(request.game, 200) ?? 'Unknown game',
     version: text(request.version, 120) ?? 'Unknown version',
     appId,
     flavor: text(request.flavor, 80),
-    passwords: postPasswords(request, [chosen.note]),
+    passwords: postPasswords(request, set ? links.map((link) => link.note) : [chosen.note]),
     sourceUrl: url,
     root,
-    dir: root
+    dir: root,
+    parts: set?.parts,
+    activePart: set?.active
   }
   if (!openInAppBrowser(url, context, preferredWindow)) {
     await shell.openExternal(url)
@@ -308,6 +339,16 @@ export async function openBrowserDownload(request: DownloadRequest, preferredWin
 export async function downloadCurrentFromBrowser(): Promise<DownloadEntry> {
   const info = currentBrowserDownloadInfo()
   if (!info || !supportedHost(info.url)) throw new Error('This page is not a supported direct download host.')
+  // On one part of a set, the supported host fills in that part.
+  const entry = joinable(info.context.entryId)
+  const index = info.context.activePart
+  const source = entry && index !== undefined ? entry.sources[index] : undefined
+  if (entry && source && !source.file && !source.capturing) {
+    entry.sources[index!] = { url: webUrl(info.url).href }
+    update(entry, { status: 'downloading', error: undefined, notice: undefined, finishedAt: undefined }, true)
+    void run(entry)
+    return entry
+  }
   const link: DownloadLink = {
     url: info.url,
     host: new URL(info.url).hostname.replace(/^www\./, ''),
@@ -328,6 +369,237 @@ export async function downloadCurrentFromBrowser(): Promise<DownloadEntry> {
 /** Where this entry's files are written. */
 function partDir(entry: DownloadEntry): string {
   return entry.partsFolder ? inside(entry.root, entry.partsFolder) : entry.root
+}
+
+// ---------------------------------------------------------------- parts
+
+function joinable(id: string | undefined): DownloadEntry | undefined {
+  const entry = id ? entries.find((item) => item.id === id) : undefined
+  return entry && JOINABLE.has(entry.status) ? entry : undefined
+}
+
+/** The next part Scout's own downloader can fetch: not done, not in the browser, and not a page only the browser can open. */
+function nextFetchable(entry: DownloadEntry): number {
+  return entry.sources.findIndex((source) => !source.file && !source.capturing && !(source.browser && !source.resolved))
+}
+
+function capturing(entry: DownloadEntry): boolean {
+  return entry.sources.some((source) => source.capturing)
+}
+
+/** Bytes received so far across finished parts, the direct part and every browser part. */
+function liveReceived(entry: DownloadEntry): number {
+  const browser = entry.sources.reduce((sum, source) => sum + (source.capturing?.received ?? 0), 0)
+  return (entry.doneBytes ?? 0) + (directBytes.get(entry.id) ?? 0) + browser
+}
+
+/** The size of the whole set when every part has one. */
+function setTotal(entry: DownloadEntry): number | undefined {
+  if (entry.sources.some((source) => !source.size)) return undefined
+  return entry.sources.reduce((sum, source) => sum + source.size!, 0)
+}
+
+/** Records part `index` as downloaded and keeps `files` in part order. */
+function markDone(entry: DownloadEntry, index: number, file: string): void {
+  Object.assign(entry.sources[index], { file, capturing: undefined })
+  entry.files = entry.sources.flatMap((source) => (source.file ? [source.file] : []))
+}
+
+/** The volume stem the set's files share, if they are volumes of a split archive. */
+function setStem(entry: DownloadEntry): string | undefined {
+  for (const source of entry.sources) {
+    const volume = volumeOf(source.file ? basename(source.file) : source.capturing && source.name ? source.name : '')
+    if (volume) return volume.stem
+  }
+  return undefined
+}
+
+/** Adds placeholder parts up to `count`, for volumes past the ones the post lists. */
+function growParts(entry: DownloadEntry, count: number): void {
+  if (count > MAX_PARTS) throw new Error(`This archive has more than ${MAX_PARTS} parts.`)
+  while (entry.sources.length < count) entry.sources.push({ url: entry.sourceUrl, browser: true })
+  entry.parts = entry.sources.length
+}
+
+function partLink(source: DownloadSource): PartLink {
+  let host = ''
+  try {
+    host = new URL(source.url).hostname.replace(/^www\./, '')
+  } catch {
+    /* keep it blank */
+  }
+  return { url: source.url, host, browser: !!source.browser }
+}
+
+/** "part 3", "parts 2 and 5", "parts 2, 3 and 5". */
+function partList(numbers: number[]): string {
+  if (numbers.length === 1) return `part ${numbers[0]}`
+  return `parts ${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1)}`
+}
+
+/** True once every part is on disk and the archive does not ask for another volume. Adds that volume when it does. */
+async function partsComplete(entry: DownloadEntry): Promise<boolean> {
+  if (entry.sources.some((source) => !source.file)) return false
+  const volumes = entry.files.map((file) => volumeOf(basename(file)))
+  const first = volumes[0]
+  if (!first || volumes.some((volume, index) => volume?.stem !== first.stem || volume.index !== index + 1)) return true
+  let more: boolean | undefined
+  try {
+    more = await moreVolumes(entry.files.map((file) => inside(entry.root, file)), first.split)
+  } catch {
+    more = undefined
+  }
+  // A part captured while the headers were read makes the set incomplete again.
+  if (entry.sources.some((source) => !source.file)) return false
+  if (!more) return true
+  growParts(entry, entry.sources.length + 1)
+  update(entry, { openEnded: true }, true)
+  return false
+}
+
+/** Nothing is downloading, but parts are missing: wait for the user to fetch them in Scout's browser. */
+function waitForParts(entry: DownloadEntry): void {
+  if (capturing(entry) || jobs.has(entry.id)) return
+  const missing = entry.sources.flatMap((source, index) => (source.file ? [] : [index + 1]))
+  const done = entry.sources.length - missing.length
+  const why = browserReasons.get(entry.id)
+  browserReasons.delete(entry.id)
+  let notice: string
+  if (entry.parts === 1) {
+    const reason = why?.reason ?? 'This link is a web page instead of a direct file'
+    notice = `${reason.replace(/\.?$/, '.')} ${why?.where === 'external'
+      ? 'Scout opened the link in your browser.'
+      : 'Scout opened it in the built-in browser. Click download there to continue.'}`
+  } else {
+    const prefix = why ? `Part ${why.reason}. ` : ''
+    const have = entry.openEnded ? `${done} ${done === 1 ? 'part' : 'parts'} downloaded, and the archive needs more.` : `${done} of ${entry.parts} parts downloaded.`
+    notice = `${prefix}${have} Download ${partList(missing)} in Scout's browser.`
+  }
+  const was = entry.status
+  update(entry, { status: 'browser', stage: undefined, speed: 0, retry: undefined, finishedAt: Date.now(), notice }, true)
+  if (was !== 'browser') announce('browser', entry)
+}
+
+/** After a browser part finishes or stops: carry on with the rest unless something is still running. */
+function continueEntry(entry: DownloadEntry): void {
+  if (!entries.includes(entry) || !JOINABLE.has(entry.status) || jobs.has(entry.id) || cancelling.has(entry.id)) return
+  if (capturing(entry)) {
+    const items = [...(browserItems.get(entry.id)?.values() ?? [])]
+    const paused = items.length > 0 && items.every((item) => item.isPaused())
+    update(entry, { status: paused ? 'paused' : 'downloading' })
+    return
+  }
+  void run(entry)
+}
+
+function newEntry(context: BrowserCaptureContext, sources: DownloadSource[], openEnded: boolean): DownloadEntry {
+  let partsFolder: string | undefined
+  if (sources.length > 1 || openEnded) {
+    partsFolder = uniqueFolder(context.root, safeName(`${context.game} ${context.version} parts`))
+    mkdirSync(inside(context.root, partsFolder))
+  }
+  const entry: DownloadEntry = {
+    id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+    game: context.game,
+    version: context.version,
+    partsFolder,
+    appId: context.appId,
+    flavor: context.flavor,
+    sourceUrl: context.sourceUrl,
+    sources,
+    openEnded: openEnded || undefined,
+    postPasswords: context.passwords,
+    createdAt: Date.now(),
+    status: 'downloading',
+    received: 0,
+    doneBytes: 0,
+    speed: 0,
+    part: 1,
+    parts: sources.length,
+    root: context.root,
+    files: []
+  }
+  entries.unshift(entry)
+  if (entries.length > MAX_ENTRIES) entries = entries.filter((item, index) => index < MAX_ENTRIES || RUNNING.has(item.status))
+  changed(true)
+  return entry
+}
+
+/**
+ * Decides, inside `will-download`, which entry and part a file from Scout's
+ * browser belongs to. Volumes of a split archive ("Game.part2.rar",
+ * "Game.7z.002") join the set they belong to, wherever they came from. Other
+ * files fill the part whose page is open, or start an entry of their own.
+ */
+function placeCapture(fileName: string, context: BrowserCaptureContext): CapturePlacement {
+  if (!existsSync(context.root)) throw new Error('the download folder is gone')
+  const volume = volumeOf(fileName)
+  let next = context
+  let entry = joinable(context.entryId)
+  let otherArchive = false
+  if (entry && volume) {
+    const stem = setStem(entry)
+    otherArchive = !!stem && stem !== volume.stem
+    if (otherArchive) entry = undefined
+  }
+  if (!entry && volume) entry = joinable(context.volumeEntries?.[volume.stem])
+  if (!entry && (volume || (context.parts?.length ?? 0) > 1)) {
+    const fromLinks = !!context.parts && !otherArchive
+    const sources: DownloadSource[] = fromLinks
+      ? context.parts!.map((part) => ({ url: part.url, browser: part.browser || undefined }))
+      : [{ url: context.sourceUrl, browser: true }]
+    entry = newEntry(context, sources, !fromLinks)
+    if (fromLinks) next = { ...next, entryId: entry.id }
+  }
+
+  let index = -1
+  if (entry) {
+    index = volume ? volume.index - 1 : context.activePart ?? entry.sources.findIndex((source) => !source.file && !source.capturing)
+    if (index >= entry.sources.length) {
+      growParts(entry, index + 1)
+      changed(true)
+    }
+    const source = entry.sources[index]
+    if (source && (source.file || source.capturing)) {
+      if (volume) return { skip: `Part ${index + 1} is already ${source.file ? 'downloaded' : 'downloading'}. Scout skipped this copy.` }
+      // Another file on a part's page that is not a volume, such as a separate update: its own entry.
+      entry = undefined
+    }
+  }
+  if (volume && entry) next = { ...next, volumeEntries: { ...next.volumeEntries, [volume.stem]: entry.id } }
+  if (!entry || index < 0) {
+    entry = newEntry(context, [{ url: context.sourceUrl, browser: true }], false)
+    index = 0
+  }
+  // Mark the part right away, so a second file started before this one is attached sees it taken.
+  entry.sources[index].capturing = { received: 0 }
+  entry.sources[index].name = fileName
+  return { dir: partDir(entry), entryId: entry.id, partIndex: index, context: next }
+}
+
+/** Opens the entry's next missing part in Scout's browser, so files downloaded there join it. */
+export async function openEntryInBrowser(id: string, preferredWindow?: BrowserWindow): Promise<InAppBrowserState> {
+  const entry = find(id)
+  if (!existsSync(entry.root)) throw new Error('The download folder is gone.')
+  const missing = entry.sources.findIndex((source) => !source.file)
+  const index = Math.max(0, missing)
+  const url = webUrl(entry.sources[index]?.url ?? entry.sourceUrl).href
+  const context: BrowserCaptureContext = {
+    game: entry.game,
+    version: entry.version,
+    appId: entry.appId,
+    flavor: entry.flavor,
+    passwords: entry.postPasswords ?? (entry.postPassword ? [entry.postPassword] : undefined),
+    entryId: JOINABLE.has(entry.status) ? entry.id : undefined,
+    sourceUrl: entry.sourceUrl,
+    root: entry.root,
+    dir: entry.root,
+    partsFolder: entry.partsFolder,
+    parts: entry.sources.map(partLink),
+    activePart: index
+  }
+  if (!openInAppBrowser(url, context, preferredWindow)) await shell.openExternal(url)
+  return getBrowserState()
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -351,39 +623,37 @@ async function openFallbackBrowser(url: string, context: BrowserCaptureContext):
   return 'external'
 }
 
-/** Gives up on part `index` and opens its link in Scout's browser, keeping any finished parts. */
+/**
+ * Hands part `index` to Scout's browser, keeping finished parts. The other
+ * parts carry on; the entry waits for this one once they are done. The
+ * browser opens unless it already shows this download's parts.
+ */
 async function browserFallback(entry: DownloadEntry, index: number, reason: string): Promise<'page'> {
   const partial = await partialPath(entry)
   if (partial) await rm(partial, { force: true }).catch(() => undefined)
-  const dir = partDir(entry)
-  const where = await openFallbackBrowser(entry.sources[index].url, {
-    game: entry.game,
-    version: entry.version,
-    appId: entry.appId,
-    flavor: entry.flavor,
-    passwords: entry.postPasswords ?? (entry.postPassword ? [entry.postPassword] : undefined),
-    entryId: entry.id,
-    partIndex: index,
-    reason,
-    sourceUrl: entry.sourceUrl,
-    root: entry.root,
-    dir,
-    partsFolder: entry.partsFolder
-  })
-  if (where === 'external' && entry.partsFolder && !entry.files.length) {
-    await rmdir(inside(entry.root, entry.partsFolder)).catch(() => undefined)
-    entry.partsFolder = undefined
+  Object.assign(entry.sources[index], { browser: true, resolved: undefined })
+  directBytes.delete(entry.id)
+  update(entry, { resume: undefined, stage: undefined, speed: 0, retry: undefined }, true)
+  let where: 'in-app' | 'external' = 'in-app'
+  if (browserEntryId() !== entry.id) {
+    where = await openFallbackBrowser(entry.sources[index].url, {
+      game: entry.game,
+      version: entry.version,
+      appId: entry.appId,
+      flavor: entry.flavor,
+      passwords: entry.postPasswords ?? (entry.postPassword ? [entry.postPassword] : undefined),
+      entryId: entry.id,
+      reason,
+      sourceUrl: entry.sourceUrl,
+      root: entry.root,
+      dir: entry.root,
+      partsFolder: entry.partsFolder,
+      parts: entry.sources.map(partLink),
+      activePart: index
+    })
   }
-  const prefix = entry.parts > 1 ? `Part ${index + 1}: ` : ''
-  const kept = entry.parts > 1 && entry.files.length ? ' Parts already downloaded are kept.' : ''
-  const action = where === 'in-app'
-    ? 'Scout opened it in the built-in browser. Click download there to continue.'
-    : 'Scout opened the link in your browser.'
-  update(entry, {
-    status: 'browser', stage: undefined, speed: 0, resume: undefined, retry: undefined, finishedAt: Date.now(),
-    notice: `${prefix}${reason.replace(/\.?$/, '.')} ${action}${kept}`
-  }, true)
-  announce('browser', entry)
+  const text = reason.replace(/\.?$/, '')
+  browserReasons.set(entry.id, { reason: entry.parts > 1 ? `${index + 1}: ${text[0].toLowerCase()}${text.slice(1)}` : text, where })
   return 'page'
 }
 
@@ -459,24 +729,26 @@ async function downloadPart(entry: DownloadEntry, index: number, signal: AbortSi
         hostsSession: resolved?.hostsSession,
         name: resolved ? source.name : undefined,
         started: (state, offset) => {
+          directBytes.set(entry.id, offset)
           // A retry that got through clears the network error. A restart reason, set just before, stays.
           update(entry, {
             resume: { ...state, part: index }, retry: undefined, notice: entry.retry ? undefined : entry.notice, stage: undefined,
-            partTotal: state.total, partReceived: offset, received: (entry.doneBytes ?? 0) + offset
+            partTotal: state.total, partReceived: offset, received: liveReceived(entry)
           }, true)
         },
         restarted: (reason) => update(entry, { notice: `Started this part again. ${reason}` }),
         progress: (received, size) => {
           const now = Date.now()
-          const base = entry.doneBytes ?? 0
+          directBytes.set(entry.id, received)
+          const live = liveReceived(entry)
           const patch: Partial<DownloadEntry> = {
-            partReceived: received, partTotal: size, received: base + received,
+            partReceived: received, partTotal: size, received: live,
             total: entry.parts === 1 ? size : entry.total
           }
           if (now - sample.at >= 700) {
-            const rate = Math.max(0, ((base + received - sample.bytes) * 1000) / (now - sample.at))
+            const rate = Math.max(0, ((live - sample.bytes) * 1000) / (now - sample.at))
             patch.speed = entry.speed ? entry.speed * 0.6 + rate * 0.4 : rate
-            sample = { at: now, bytes: base + received }
+            sample = { at: now, bytes: live }
           }
           update(entry, patch)
         }
@@ -504,9 +776,12 @@ async function downloadPart(entry: DownloadEntry, index: number, signal: AbortSi
         const list = check.checked.join(' and ')
         if (list) verified = `${list[0].toUpperCase()}${list.slice(1)} ${check.checked.length > 1 ? 'match' : 'matches'} what ${publisher(resolved.via)} publishes`
       }
-      const doneBytes = (entry.doneBytes ?? 0) + (result.size || (await stat(result.path)).size)
-      const file = entry.partsFolder ? `${entry.partsFolder}/${result.name}` : result.name
-      update(entry, { files: [...entry.files, file], resume: undefined, doneBytes, received: doneBytes, retry: undefined, stage: undefined, verified }, true)
+      const size = result.size || (await stat(result.path)).size
+      const doneBytes = (entry.doneBytes ?? 0) + size
+      source.size ??= size
+      markDone(entry, index, entry.partsFolder ? `${entry.partsFolder}/${result.name}` : result.name)
+      directBytes.delete(entry.id)
+      update(entry, { resume: undefined, doneBytes, received: liveReceived(entry), retry: undefined, stage: undefined, verified }, true)
       return 'file'
     } catch (error) {
       if (signal.aborted) throw error
@@ -594,24 +869,30 @@ async function finalizeEntry(entry: DownloadEntry, signal: AbortSignal): Promise
 }
 
 async function run(entry: DownloadEntry): Promise<void> {
+  if (jobs.has(entry.id)) return
   const controller = new AbortController()
   const { signal } = controller
   jobs.set(entry.id, controller)
   let extractTo: string | undefined
   try {
-    if (entry.files.length < entry.sources.length) {
+    if (nextFetchable(entry) >= 0) {
       await takeSlot(entry, signal)
       try {
-        for (let index = entry.files.length; index < entry.sources.length; index++) {
+        // A part that turns out to be a page goes to the browser and the rest carry on. A link
+        // that held several files was replaced by them, so the next pass picks up the first.
+        for (let index = nextFetchable(entry); index >= 0; index = nextFetchable(entry)) {
           update(entry, { status: 'downloading', part: index + 1, partReceived: entry.resume?.part === index ? entry.partReceived : 0, partTotal: undefined })
-          const outcome = await downloadPart(entry, index, signal)
-          if (outcome === 'page') return
-          // The link held several files. Download the first of them next.
-          if (outcome === 'expanded') index--
+          await downloadPart(entry, index, signal)
         }
       } finally {
         releaseSlot(entry)
+        directBytes.delete(entry.id)
       }
+    }
+    if (!(await partsComplete(entry))) {
+      jobs.delete(entry.id)
+      waitForParts(entry)
+      return
     }
     extractTo = await finalizeEntry(entry, signal)
   } catch (error) {
@@ -635,181 +916,154 @@ async function run(entry: DownloadEntry): Promise<void> {
   }
 }
 
-/** Tracks an Electron DownloadItem captured from Scout's in-app browser through download, extract, emulator and library. */
-function attachBrowserDownload(capture: CapturedBrowserDownload): string {
-  const { item, tempPath, finalName, dir, context } = capture
-  const itemUrl = item.getURL() || context.sourceUrl
+/** Tracks a file Scout's browser downloads for part `partIndex` of an entry, through to extraction and the library. */
+function attachBrowserDownload(capture: CapturedBrowserDownload): void {
+  const { item, tempPath, finalName, dir, entryId, partIndex } = capture
+  const target = entries.find((entry) => entry.id === entryId)
+  if (!target) {
+    item.cancel()
+    return
+  }
+  const source = target.sources[partIndex]
+  const itemUrl = item.getURL()
   let hostLabel = 'in-app browser'
   try {
-    const parsed = new URL(itemUrl)
-    if (parsed.hostname) hostLabel = `${parsed.hostname.replace(/^www\./, '')} (browser)`
-    else hostLabel = `${new URL(context.sourceUrl).hostname.replace(/^www\./, '')} (browser)`
+    hostLabel = `${new URL(itemUrl || target.sourceUrl).hostname.replace(/^www\./, '')} (browser)`
   } catch {
-    /* keep default label */
+    /* keep the default label */
   }
-
-  const resolvedTargetEntry = /^https?:/i.test(itemUrl)
-    ? { url: itemUrl, hostsSession: true, via: hostLabel, at: Date.now() }
-    : undefined
-  let entry = context.entryId ? entries.find((candidate) => candidate.id === context.entryId) : undefined
-  const totalBytes = item.getTotalBytes() || undefined
-
-  if (entry) {
-    const partIndex = context.partIndex ?? entry.files.length
-    if (entry.sources[partIndex]) {
-      entry.sources[partIndex] = {
-        ...entry.sources[partIndex],
-        name: finalName,
-        size: totalBytes,
-        resolved: resolvedTargetEntry
-      }
-    }
-    update(entry, {
-      status: 'downloading',
-      part: partIndex + 1,
-      partReceived: 0,
-      partTotal: totalBytes,
-      total: entry.parts === 1 ? totalBytes : entry.total,
-      resume: { part: partIndex, name: finalName, total: totalBytes },
-      speed: 0,
-      stage: undefined,
-      notice: undefined,
-      error: undefined,
-      finishedAt: undefined
-    }, true)
-  } else {
-    entry = {
-      id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
-      game: context.game,
-      version: context.version,
-      partsFolder: context.partsFolder,
-      appId: context.appId,
-      flavor: context.flavor,
-      sourceUrl: context.sourceUrl,
-      sources: [{
-        url: context.sourceUrl,
-        name: finalName,
-        size: totalBytes,
-        resolved: resolvedTargetEntry
-      }],
-      postPasswords: context.passwords,
-      createdAt: Date.now(),
-      status: 'downloading',
-      received: 0,
-      total: totalBytes,
-      doneBytes: 0,
-      resume: { part: 0, name: finalName, total: totalBytes },
-      speed: 0,
-      part: 1,
-      parts: 1,
-      partReceived: 0,
-      partTotal: totalBytes,
-      root: context.root,
-      files: []
-    }
-    entries.unshift(entry)
-    if (entries.length > MAX_ENTRIES) entries = entries.filter((candidate, idx) => idx < MAX_ENTRIES || RUNNING.has(candidate.status))
-    changed(true)
-  }
-
-  const target = entry
-  let sample = { at: Date.now(), bytes: target.doneBytes ?? 0 }
-
-  browserControls.set(target.id, {
-    pause: () => {
-      if (!item.isPaused()) item.pause()
-      update(target, { status: 'paused', pausedAt: Date.now(), speed: 0 }, true)
-    },
-    resume: () => {
-      if (!item.canResume()) throw new Error('This browser download can no longer be resumed.')
-      item.resume()
-      sample = { at: Date.now(), bytes: (target.doneBytes ?? 0) + item.getReceivedBytes() }
-      update(target, { status: 'downloading', speed: 0, error: undefined }, true)
-    },
-    cancel: () => {
-      item.cancel()
-    }
+  const total = item.getTotalBytes() || undefined
+  Object.assign(source, {
+    name: finalName,
+    size: total,
+    capturing: { received: 0, total },
+    resolved: /^https?:/i.test(itemUrl) ? { url: itemUrl, hostsSession: true, via: hostLabel, at: Date.now() } : undefined
   })
+  // `resume` lets Scout continue this file itself if Scout closes first. It belongs to one part at a time.
+  const resume = !jobs.has(target.id) && (!target.resume || target.resume.part === partIndex)
+    ? { part: partIndex, name: finalName, total }
+    : target.resume
+  update(target, {
+    status: 'downloading',
+    part: partIndex + 1,
+    ...(target.parts === 1 ? { partReceived: 0, partTotal: total, total } : { total: setTotal(target) }),
+    resume,
+    speed: 0,
+    stage: undefined,
+    notice: undefined,
+    error: undefined,
+    finishedAt: undefined
+  }, true)
 
-  item.on('updated', (_event, itemState) => {
-    const base = target.doneBytes ?? 0
+  let items = browserItems.get(target.id)
+  if (!items) browserItems.set(target.id, (items = new Map()))
+  items.set(partIndex, item)
+  let sample = { at: Date.now(), bytes: liveReceived(target) }
+
+  // Parts the browser does not need, such as a supported host's, download alongside.
+  if (nextFetchable(target) >= 0) void run(target)
+
+  item.on('updated', () => {
     const received = item.getReceivedBytes()
-    const total = item.getTotalBytes() || undefined
+    const size = item.getTotalBytes() || undefined
+    source.capturing = { received, total: size }
     const now = Date.now()
-    const paused = item.isPaused() || itemState === 'interrupted'
+    const live = liveReceived(target)
+    const all = [...(browserItems.get(target.id)?.values() ?? [])]
+    const paused = !jobs.has(target.id) && all.every((other) => other.isPaused() || other.getState() === 'interrupted')
     const patch: Partial<DownloadEntry> = {
       status: paused ? 'paused' : 'downloading',
       ...(paused && target.status !== 'paused' ? { pausedAt: now } : {}),
-      partReceived: received,
-      partTotal: total,
-      received: base + received,
-      total: target.parts === 1 ? total : target.total
+      received: live,
+      ...(target.parts === 1 ? { partReceived: received, partTotal: size, total: size } : {})
     }
     if (paused) {
       patch.speed = 0
     } else if (now - sample.at >= 700) {
-      const rate = Math.max(0, ((base + received - sample.bytes) * 1000) / (now - sample.at))
+      const rate = Math.max(0, ((live - sample.bytes) * 1000) / (now - sample.at))
       patch.speed = target.speed ? target.speed * 0.6 + rate * 0.4 : rate
-      sample = { at: now, bytes: base + received }
+      sample = { at: now, bytes: live }
     }
     update(target, patch)
   })
 
   item.once('done', async (_event, state) => {
-    browserControls.delete(target.id)
-    const stillListed = entries.includes(target)
-    if (state === 'completed') {
-      if (!stillListed) {
-        await rm(tempPath, { force: true }).catch(() => undefined)
-        return
-      }
-      try {
-        const finalPath = inside(dir, finalName)
-        await rename(tempPath, finalPath)
-        const fileSize = (await stat(finalPath)).size
-        const doneBytes = (target.doneBytes ?? 0) + fileSize
-        const relFile = target.partsFolder ? `${target.partsFolder}/${finalName}` : finalName
-        update(target, {
-          files: [...target.files, relFile],
-          doneBytes,
-          received: doneBytes,
-          total: target.parts === 1 ? doneBytes : target.total,
-          partReceived: fileSize,
-          partTotal: fileSize,
-          speed: 0,
-          resume: undefined,
-          stage: undefined,
-          notice: undefined
-        }, true)
-        void run(target)
-      } catch (error) {
-        await rm(tempPath, { force: true }).catch(() => undefined)
-        const message = !existsSync(tempPath) || looksBlocked(error) ? downloadBlockedMessage(finalName) : (error as Error).message
-        update(target, { status: 'failed', speed: 0, error: message, finishedAt: Date.now() }, true)
-        announce('failed', target)
-      }
-    } else if (state === 'cancelled') {
+    browserItems.get(target.id)?.delete(partIndex)
+    if (!browserItems.get(target.id)?.size) browserItems.delete(target.id)
+    source.capturing = undefined
+    const listed = entries.includes(target) && !cancelling.has(target.id) && target.status !== 'cancelled'
+    if (state !== 'completed' || !listed) {
       await rm(tempPath, { force: true }).catch(() => undefined)
-      if (stillListed) {
+      if (target.resume?.part === partIndex) target.resume = undefined
+      if (!listed) return
+      if (state === 'cancelled' && target.parts === 1) {
+        // The one file of a single download was stopped: the download is over.
         await discard(target)
         update(target, { status: 'cancelled', speed: 0, retry: undefined, stage: undefined, finishedAt: Date.now() }, true)
+        return
       }
-    } else {
-      await rm(tempPath, { force: true }).catch(() => undefined)
-      if (stillListed) {
+      const message = target.parts > 1
+        ? `Part ${partIndex + 1} stopped in the browser. Download it there again.`
+        : 'The download was interrupted in the browser.'
+      if (capturing(target) || jobs.has(target.id)) {
+        update(target, { notice: message, received: liveReceived(target) }, true)
+      } else if (target.parts > 1) {
+        browserReasons.set(target.id, { reason: `${partIndex + 1}: stopped in the browser`, where: 'in-app' })
+        // The captured link is kept, so Scout tries it directly before asking for the browser again.
+        continueEntry(target)
+      } else {
         update(target, {
-          status: 'failed', speed: 0, resume: undefined, retry: undefined, stage: undefined,
-          error: 'The download was interrupted in the browser.', finishedAt: Date.now()
+          status: 'failed', speed: 0, resume: undefined, retry: undefined, stage: undefined, error: message, finishedAt: Date.now()
         }, true)
         announce('failed', target)
       }
+      return
+    }
+    try {
+      const finalPath = inside(dir, finalName)
+      await rename(tempPath, finalPath)
+      const fileSize = (await stat(finalPath)).size
+      source.size = fileSize
+      markDone(target, partIndex, target.partsFolder ? `${target.partsFolder}/${finalName}` : finalName)
+      const doneBytes = (target.doneBytes ?? 0) + fileSize
+      target.doneBytes = doneBytes
+      update(target, {
+        received: liveReceived(target),
+        total: target.parts === 1 ? doneBytes : setTotal(target),
+        ...(target.parts === 1 ? { partReceived: fileSize, partTotal: fileSize } : {}),
+        resume: target.resume?.part === partIndex ? undefined : target.resume,
+        speed: capturing(target) || jobs.has(target.id) ? target.speed : 0,
+        stage: undefined,
+        notice: undefined
+      }, true)
+      continueEntry(target)
+    } catch (error) {
+      await rm(tempPath, { force: true }).catch(() => undefined)
+      const message = !existsSync(tempPath) || looksBlocked(error) ? downloadBlockedMessage(finalName) : (error as Error).message
+      if (capturing(target) || jobs.has(target.id)) {
+        update(target, { notice: `Part ${partIndex + 1}: ${message}` }, true)
+        return
+      }
+      update(target, { status: 'failed', speed: 0, error: message, finishedAt: Date.now() }, true)
+      announce('failed', target)
     }
   })
-
-  return target.id
 }
 
-setBrowserCaptureHandler(attachBrowserDownload)
+/** A placed file that never started: free its part again. */
+function releaseCapture(entryId: string, partIndex: number): void {
+  const entry = entries.find((item) => item.id === entryId)
+  const source = entry?.sources[partIndex]
+  if (!entry || !source?.capturing) return
+  source.capturing = undefined
+  if (!entry.files.length && !capturing(entry) && !jobs.has(entry.id) && entry.status === 'downloading') {
+    entries = entries.filter((item) => item !== entry)
+    if (entry.partsFolder) void rmdir(inside(entry.root, entry.partsFolder)).catch(() => undefined)
+  }
+  changed(true)
+}
+
+setBrowserCaptureHandler({ place: placeCapture, attach: attachBrowserDownload, release: releaseCapture })
 
 /** Deletes the archives Scout downloaded for this entry, every part included. */
 async function deleteArchives(entry: DownloadEntry): Promise<void> {
@@ -839,35 +1093,66 @@ async function discard(entry: DownloadEntry, extractTo?: string): Promise<void> 
   if (!entry.folder) {
     for (const file of entry.files) await rm(inside(entry.root, file), { force: true }).catch(() => undefined)
     entry.files = []
+    for (const source of entry.sources) Object.assign(source, { file: undefined, capturing: undefined })
     if (entry.partsFolder) await rmdir(inside(entry.root, entry.partsFolder)).catch(() => undefined)
   }
   update(entry, { resume: undefined, extractingFolder: undefined, partReceived: undefined })
 }
 
+/** Stops whatever runs for an entry: its browser files and its own downloader. Resolves once they stopped. */
+async function stopAll(entry: DownloadEntry): Promise<boolean> {
+  const items = [...(browserItems.get(entry.id)?.values() ?? [])]
+  const job = jobs.get(entry.id)
+  if (!items.length && !job) return false
+  cancelling.add(entry.id)
+  try {
+    for (const item of items) item.cancel()
+    job?.abort('cancel')
+    // Give both a moment to let go of their files.
+    for (let waited = 0; (jobs.has(entry.id) || browserItems.has(entry.id)) && waited < 3000; waited += 100) {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+  } finally {
+    cancelling.delete(entry.id)
+  }
+  return true
+}
+
 export async function cancelDownload(id: string): Promise<void> {
   const entry = find(id)
-  const control = browserControls.get(entry.id)
-  if (control) return control.cancel()
-  const job = jobs.get(entry.id)
-  if (job) return job.abort('cancel')
-  if (entry.status === 'paused' || entry.status === 'failed') {
+  const ran = await stopAll(entry)
+  // A job cancelled on its own cleans up after itself. Browser parts and idle entries do not.
+  if (ran && entry.status === 'cancelled') return
+  if (ran || entry.status === 'paused' || entry.status === 'failed' || entry.status === 'browser') {
     await discard(entry)
-    update(entry, { status: 'cancelled', speed: 0, finishedAt: Date.now(), notice: undefined, error: undefined }, true)
+    update(entry, { status: 'cancelled', speed: 0, retry: undefined, stage: undefined, finishedAt: Date.now(), notice: undefined, error: undefined }, true)
   }
 }
 
 export function pauseDownload(id: string): void {
   const entry = find(id)
   if (entry.status !== 'downloading' && entry.status !== 'queued') throw new Error('Only a running download can be paused.')
-  const control = browserControls.get(entry.id)
-  if (control) return control.pause()
-  jobs.get(entry.id)?.abort('pause')
+  for (const item of browserItems.get(entry.id)?.values() ?? []) {
+    if (!item.isPaused()) item.pause()
+  }
+  const job = jobs.get(entry.id)
+  if (job) job.abort('pause')
+  else update(entry, { status: 'paused', pausedAt: Date.now(), speed: 0 }, true)
 }
 
 export function resumeDownload(id: string): void {
   const entry = find(id)
-  const control = browserControls.get(entry.id)
-  if (control) return control.resume()
+  const items = [...(browserItems.get(entry.id)?.values() ?? [])]
+  if (items.length) {
+    for (const item of items) {
+      if (!item.isPaused()) continue
+      if (!item.canResume()) throw new Error('This browser download can no longer be resumed.')
+      item.resume()
+    }
+    update(entry, { status: 'downloading', speed: 0, error: undefined }, true)
+    if (nextFetchable(entry) >= 0) void run(entry)
+    return
+  }
   if (jobs.has(entry.id)) return
   if (entry.status !== 'paused' && entry.status !== 'failed') throw new Error('This download cannot be resumed.')
   if (!existsSync(partDir(entry))) throw new Error('The download folder is gone.')
@@ -877,20 +1162,10 @@ export function resumeDownload(id: string): void {
 
 export async function removeDownload(id: string): Promise<void> {
   const entry = find(id)
-  const control = browserControls.get(entry.id)
-  if (control) {
-    control.cancel()
-    await new Promise((resolve) => setTimeout(resolve, 300))
-  } else {
-    const job = jobs.get(entry.id)
-    if (job) {
-      job.abort('cancel')
-      await new Promise((resolve) => setTimeout(resolve, 300))
-    } else if (entry.status === 'paused' || entry.status === 'failed') {
-      // A leftover partial file is useless once the entry is gone.
-      const partial = await partialPath(entry)
-      if (partial) await rm(partial, { force: true }).catch(() => undefined)
-    }
+  if (!(await stopAll(entry)) && (entry.status === 'paused' || entry.status === 'failed')) {
+    // A leftover partial file is useless once the entry is gone.
+    const partial = await partialPath(entry)
+    if (partial) await rm(partial, { force: true }).catch(() => undefined)
   }
   entries = entries.filter((item) => item !== entry)
   changed(true)

@@ -17,7 +17,7 @@ import { api, errorInfo } from '@renderer/lib/api'
 import { useBrowserState } from '@renderer/lib/browser'
 import { formatBytes, useDownloads } from '@renderer/lib/downloads'
 import { formatRelative, hostOf } from '@renderer/lib/format'
-import type { DownloadEntry } from '@shared/types'
+import type { DownloadEntry, InAppBrowserContext } from '@shared/types'
 import { Spinner } from '@renderer/components/ui'
 
 function CopyChip({ label, text }: { label: string; text: string }): ReactNode {
@@ -60,6 +60,51 @@ function RecentThumb({ entry, busy }: { entry: DownloadEntry; busy: boolean }): 
   )
 }
 
+/**
+ * The parts of a multi-part upload, one button each: done, downloading with
+ * its percentage, or still to get. A button loads that part's page, and a
+ * file downloaded without a part number in its name goes to that part.
+ */
+function PartsBar({ set, entry }: { set?: InAppBrowserContext['set']; entry?: DownloadEntry }): ReactNode {
+  const count = Math.max(set?.hosts.length ?? 0, entry?.parts ?? 0)
+  if (count < 2) return null
+  const parts = Array.from({ length: count }, (_, index) => {
+    const source = entry?.sources?.[index]
+    const host = set?.hosts[index]
+    const percent = source?.capturing?.total ? Math.floor((source.capturing.received / source.capturing.total) * 100) : undefined
+    const state = source?.file ? 'done' : source?.capturing ? 'running' : 'missing'
+    return { index, host, percent, state }
+  })
+  const missing = parts.filter((part) => part.state === 'missing').length
+  return (
+    <span className="browser-parts" role="group" aria-label="Parts">
+      <span className="browser-parts-label">
+        Parts{entry?.openEnded && missing === 0 ? '' : missing ? ` (${missing} to get)` : ''}
+      </span>
+      {parts.map((part) => {
+        const label = `Part ${part.index + 1}`
+        const status = part.state === 'done' ? 'downloaded' : part.state === 'running' ? `downloading${part.percent !== undefined ? `, ${part.percent}%` : ''}` : 'not downloaded yet'
+        const active = set?.active === part.index
+        return (
+          <button
+            key={part.index}
+            type="button"
+            className={`browser-part ${part.state}${active ? ' active' : ''}`}
+            aria-current={active ? 'page' : undefined}
+            disabled={!part.host}
+            title={part.host ? `${label} on ${part.host}, ${status}` : `${label}, ${status}`}
+            onClick={() => void api.browser.openPart(part.index)}
+          >
+            {part.state === 'done' && <Check size={11} />}
+            <span className="num">{part.index + 1}</span>
+            {part.state === 'running' && part.percent !== undefined && <small className="num">{part.percent}%</small>}
+          </button>
+        )
+      })}
+    </span>
+  )
+}
+
 /** Pages Scout opened for downloads before. Each one opens again in this browser. */
 function RecentPages({ entries }: { entries: DownloadEntry[] }): ReactNode {
   const [busy, setBusy] = useState<string>()
@@ -68,15 +113,7 @@ function RecentPages({ entries }: { entries: DownloadEntry[] }): ReactNode {
     setBusy(entry.id)
     setError(undefined)
     try {
-      await api.downloads.openBrowser({
-        game: entry.game,
-        version: entry.version,
-        appId: entry.appId,
-        flavor: entry.flavor,
-        passwords: entry.postPasswords,
-        links: [{ label: hostOf(entry.sourceUrl), url: entry.sourceUrl, kind: 'filehost' }],
-        selected: 0
-      })
+      await api.downloads.openInBrowser(entry.id)
     } catch (err) {
       setError(errorInfo(err).message)
     } finally {
@@ -119,6 +156,9 @@ export function BrowserPage(): ReactNode {
   const [directError, setDirectError] = useState<string>()
 
   const capturedEntry = browser.captured ? downloads.find((entry) => entry.id === browser.captured?.entryId) : undefined
+  const setEntry = browser.context?.entryId ? downloads.find((entry) => entry.id === browser.context?.entryId) : undefined
+  const partsEntry = setEntry ?? (capturedEntry && capturedEntry.parts > 1 ? capturedEntry : undefined)
+  const [directDone, setDirectDone] = useState<string>()
   const directHost = browser.url ? supportedHost(browser.url) : undefined
   const isHttps = browser.url.startsWith('https://')
 
@@ -160,10 +200,11 @@ export function BrowserPage(): ReactNode {
     if (rect.width > 0 && rect.height > 0) {
       void api.browser.setBounds({ x: rect.left, y: rect.top, width: rect.width, height: rect.height })
     }
-  }, [browser.open, browser.blockedPopup, browser.captured, directError])
+  }, [browser.open, browser.blockedPopup, browser.captured, browser.notice, browser.context?.set, directError, directDone])
 
   useEffect(() => {
     setDirectError(undefined)
+    setDirectDone(undefined)
   }, [browser.url])
 
   async function handleClose(): Promise<void> {
@@ -177,7 +218,12 @@ export function BrowserPage(): ReactNode {
     setDirectBusy(true)
     setDirectError(undefined)
     try {
-      await api.browser.downloadCurrent()
+      const entry = await api.browser.downloadCurrent()
+      // On one part of a set, stay here so the other parts can be fetched too.
+      if (browser.context?.set && entry.id === browser.context.entryId) {
+        setDirectDone(`Scout is downloading part ${(browser.context.set.active ?? 0) + 1} itself.`)
+        return
+      }
       await api.browser.close()
       navigate('/downloads')
     } catch (err) {
@@ -231,6 +277,8 @@ export function BrowserPage(): ReactNode {
           ? 'Applying emulator'
           : capturedEntry.status === 'finished'
             ? 'Finished'
+            : capturedEntry.status === 'browser'
+              ? `${capturedEntry.parts - capturedEntry.files.length} more ${capturedEntry.parts - capturedEntry.files.length === 1 ? 'part' : 'parts'} to get`
             : capturedEntry.status === 'paused'
               ? 'Paused'
               : capturedEntry.status === 'failed'
@@ -318,8 +366,16 @@ export function BrowserPage(): ReactNode {
         {browser.context?.passwords?.map((pw) => (
           <CopyChip key={pw} label="Password" text={pw} />
         ))}
+        <PartsBar set={browser.context?.set} entry={partsEntry} />
         {directError ? (
           <span className="browser-note error">{directError}</span>
+        ) : directDone ? (
+          <span className="browser-note captured">
+            <Check size={13} />
+            <span>{directDone}</span>
+          </span>
+        ) : browser.notice ? (
+          <span className="browser-note popup">{browser.notice}</span>
         ) : browser.captured ? (
           <span className="browser-note captured">
             <Check size={13} />
@@ -355,7 +411,9 @@ export function BrowserPage(): ReactNode {
           <span className="browser-note">
             {browser.context?.reason
               ? `${browser.context.reason.replace(/\.?$/, '.')} Click download below and Scout will track it.`
-              : 'Click download on the page below. Scout will track and extract it automatically.'}
+              : browser.context?.set
+                ? 'Download each part from its page. Scout keeps the parts together and extracts once the last one is in.'
+                : 'Click download on the page below. Scout will track and extract it automatically.'}
           </span>
         )}
       </div>

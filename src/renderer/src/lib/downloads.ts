@@ -70,10 +70,22 @@ export function progressOf(entry: DownloadEntry): number | undefined {
   // percentage and "31.2 GB of 52.8 GB" always agree.
   if (entry.total) return Math.min(1, entry.received / entry.total)
   if (entry.parts > 1) {
-    const part = entry.partTotal ? (entry.partReceived ?? 0) / entry.partTotal : 0
-    return (entry.part - 1 + part) / entry.parts
+    // Parts can finish out of order when some come from Scout's browser, so add each one up.
+    const sources = entry.sources ?? []
+    let done = 0
+    sources.forEach((source, index) => {
+      if (source.file) done += 1
+      else if (source.capturing?.total) done += Math.min(1, source.capturing.received / source.capturing.total)
+      else if (index === entry.part - 1 && entry.partTotal) done += Math.min(1, (entry.partReceived ?? 0) / entry.partTotal)
+    })
+    return Math.min(1, done / entry.parts)
   }
   return undefined
+}
+
+/** How many parts of a set are on disk. */
+export function partsDone(entry: DownloadEntry): number {
+  return (entry.sources ?? []).filter((source) => source.file).length || entry.files.length
 }
 
 /** "31.2 of 52.8 GB" when both share a unit, else "820 MB of 1.2 GB". */

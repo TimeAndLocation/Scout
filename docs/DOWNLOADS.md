@@ -25,7 +25,7 @@ Every mirror row also provides **Copy link**. Even when a URL looks like a direc
 
 - **Streaming & safety.** Files stream directly to `<name>.download` in your download folder and rename atomically on completion, so multi-gigabyte builds use minimal memory. Filenames are sanitized for Windows, never overwrite existing files (`name (2).ext`), and reject path traversal (`..`), drive letters, reserved device names, and NTFS alternate data streams.
 - **Pause, resume & automatic retries.** Scout records `ETag` and `Last-Modified` validators per part and sends `Range` + `If-Range` requests when resuming. Active downloads paused by closing Scout return as **Paused** on next launch. Transient network failures, stalls (90 s), and HTTP `408` / `429` / `5xx` errors retry automatically with backoff (`2s → 5s → 10s → 20s`).
-- **Multi-part sets.** Split archives (`.part1.rar`, `.7z.001`, or multi-part mirror sets) download every part into `<game> <version> parts` before extracting. Missing parts or warned mirrors abort before starting.
+- **Multi-part sets.** Split archives (`.part1.rar`, `.7z.001`, or multi-part mirror sets) download every part into `<game> <version> parts` before extracting. Missing parts or warned mirrors abort before starting. If one part's link turns out to be a web page, that part goes to the in-app Browser and the other parts keep downloading; the entry waits for it there (see [Split archives in the Browser](#split-archives-in-the-browser)).
 - **Safe archive extraction.** Archives extract into `<download folder>\<game> <version>`. Before extracting, Scout lists every archive entry and refuses symlinks, special files, and paths escaping the target folder.
   - Uses an installed **7-Zip** when available, **WinRAR** (`UnRAR.exe` / `Rar.exe`) for `.rar` files, and falls back to the bundled `7zip-bin` (`.7z` and `.zip`). If a `.rar` arrives without 7-Zip or WinRAR installed, Scout leaves the archive intact and tells you why.
   - **Passwords:** Any archive password found anywhere in the forum post is tried first, followed by `cs.rin.ru`.
@@ -68,6 +68,15 @@ For unsupported hosts (such as 1fichier, MEGA, Google Drive, or DataNodes) or fa
 - Built-in **popup blocker** and toggleable **ad/tracker blocker** (on by default; never blocks main-frame navigation, same-site assets, or CAPTCHA providers like Turnstile, hCaptcha, reCAPTCHA, and CutCaptcha).
 - Intercepts any file download via `will-download`, streams it directly into Scout's download folder without an OS Save dialog, and runs the full post-download pipeline (extraction, password attempts, optional cleanup, optional `gbe_fork`, and Library import).
 - Displays copyable archive password chips from the forum post, a **Download with Scout** shortcut if you land on a supported host, and an **Open in system browser** escape hatch.
+
+### Split archives in the Browser
+
+A split archive often comes as one link per part, sometimes on different hosts. Scout keeps those parts in **one** Downloads entry, however you reach them:
+
+- **Parts from the post.** When the link you open is one of a numbered set (notes like `Part 2/3`), the Browser strip shows a **Parts** bar. Each button loads that part's page and shows whether it is downloaded, downloading (with its percentage), or still to get. Gaps in one mirror are filled from another mirror that numbers its parts the same way (part 2 on MEGA when 1fichier lacks it). Parts on a supported host or a direct link download on their own while you click through the others.
+- **Parts found by name.** Any captured file named like a volume (`Game.part2.rar`, `Game.7z.002`, `Game.rar.003`) joins the entry for its archive, whichever page it came from. A file without a part number goes to the part whose page is open. A second copy of a part Scout already has is skipped.
+- **Knowing when the set is whole.** Scout extracts only once every part is on disk *and* the archive agrees. It reads the end-of-archive header of RAR5 and RAR 2.x to 4.x volumes (its "more volumes follow" flag), the total size in a 7z start header, and the ZIP end record or RAR header in byte-split pieces (`src/main/downloads/volumes.ts`). If the post lists 3 parts but the archive asks for a fourth, Scout waits for it.
+- **Waiting and coming back.** While parts are missing, the entry shows **Opened in browser** with which parts it still needs. Its globe button (and **Opened recently** on the idle Browser page) opens the next missing part in the Browser, still tied to the same entry. Parts can download side by side; Pause, Resume and Cancel act on all of them.
 
 ---
 

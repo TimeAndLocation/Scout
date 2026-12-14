@@ -58,6 +58,7 @@ export const IPC = {
   downloadsList: 'downloads:list',
   downloadsStart: 'downloads:start',
   downloadsOpenBrowser: 'downloads:open-browser',
+  downloadsOpenInBrowser: 'downloads:open-in-browser',
   downloadsCancel: 'downloads:cancel',
   downloadsPause: 'downloads:pause',
   downloadsResume: 'downloads:resume',
@@ -73,6 +74,7 @@ export const IPC = {
   browserSetBounds: 'browser:set-bounds',
   browserSetVisible: 'browser:set-visible',
   browserNavigate: 'browser:navigate',
+  browserOpenPart: 'browser:open-part',
   browserOpenExternal: 'browser:open-external',
   browserDownloadCurrent: 'browser:download-current',
   browserDismissPopup: 'browser:dismiss-popup',
@@ -176,6 +178,8 @@ export interface AppApi {
     start(request: DownloadRequest): Promise<DownloadEntry>
     /** Opens a download link in Scout's contained in-app browser so downloads started there are tracked. */
     openBrowser(request: DownloadRequest): Promise<InAppBrowserState>
+    /** Opens an entry's next missing part in Scout's browser. Files downloaded there join the entry. */
+    openInBrowser(id: string): Promise<InAppBrowserState>
     /** Stops the download and deletes its partial file and finished parts. */
     cancel(id: string): Promise<void>
     /** Stops the download and keeps the partial file. */
@@ -197,6 +201,8 @@ export interface AppApi {
     setBounds(bounds: BrowserBounds): Promise<void>
     setVisible(visible: boolean): Promise<void>
     navigate(action: 'back' | 'forward' | 'reload' | 'stop' | { url: string }): Promise<void>
+    /** Loads part `index` of the multi-part upload the browser shows. */
+    openPart(index: number): Promise<void>
     openExternal(): Promise<void>
     /** Starts a direct Scout download for the current URL when it is on a supported host. */
     downloadCurrent(): Promise<DownloadEntry>

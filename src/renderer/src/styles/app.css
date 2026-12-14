@@ -5764,6 +5764,66 @@ input[type='search']::-webkit-search-cancel-button {
   font-size: var(--text-xs);
 }
 
+.browser-parts {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.browser-parts-label {
+  margin-right: 2px;
+  color: var(--text-3);
+}
+
+.browser-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  min-width: 26px;
+  padding: 0 6px;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.browser-part:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.browser-part:disabled {
+  cursor: default;
+}
+
+.browser-part small {
+  color: var(--text-3);
+  font-size: inherit;
+}
+
+.browser-part.done {
+  border-color: transparent;
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.browser-part.running {
+  border-color: var(--info);
+  color: var(--text);
+}
+
+.browser-part.active {
+  box-shadow: 0 0 0 1px var(--accent);
+  border-color: var(--accent);
+  color: var(--text);
+}
+
 .browser-note {
   display: inline-flex;
   align-items: center;

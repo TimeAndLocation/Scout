@@ -13,6 +13,7 @@ import {
   downloadCurrentFromBrowser,
   listDownloads,
   openBrowserDownload,
+  openEntryInBrowser,
   pauseDownload,
   removeDownload,
   resumeDownload,
@@ -25,6 +26,7 @@ import {
   dismissBlockedPopup,
   getBrowserState,
   navigateBrowser,
+  openBrowserPart,
   openCurrentInExternalBrowser,
   setBrowserAdblock,
   setBrowserBounds,
@@ -197,6 +199,9 @@ export function registerIpc(): void {
   handle(IPC.downloadsOpenBrowser, (e, request: DownloadRequest) =>
     openBrowserDownload(request, BrowserWindow.fromWebContents(e.sender) ?? undefined)
   )
+  handle(IPC.downloadsOpenInBrowser, (e, value: string) =>
+    openEntryInBrowser(id(value), BrowserWindow.fromWebContents(e.sender) ?? undefined)
+  )
   handle(IPC.downloadsCancel, (_e, value: string) => cancelDownload(id(value)))
   handle(IPC.downloadsPause, (_e, value: string) => pauseDownload(id(value)))
   handle(IPC.downloadsResume, (_e, value: string) => resumeDownload(id(value)))
@@ -210,6 +215,7 @@ export function registerIpc(): void {
   handle(IPC.browserSetBounds, (_e, bounds: unknown) => setBrowserBounds(bounds))
   handle(IPC.browserSetVisible, (_e, visible: boolean) => setBrowserVisible(visible === true))
   handle(IPC.browserNavigate, (_e, action: 'back' | 'forward' | 'reload' | 'stop' | { url: string }) => navigateBrowser(action))
+  handle(IPC.browserOpenPart, (_e, index: unknown) => openBrowserPart(index))
   handle(IPC.browserOpenExternal, () => openCurrentInExternalBrowser())
   handle(IPC.browserDownloadCurrent, () => downloadCurrentFromBrowser())
   handle(IPC.browserDismissPopup, () => dismissBlockedPopup())

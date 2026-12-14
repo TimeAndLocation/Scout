@@ -429,6 +429,12 @@ export interface DownloadSource {
   sha256?: string
   md5?: string
   resolved?: ResolvedTarget
+  /** The downloaded file, relative to `root`, once this part is complete. */
+  file?: string
+  /** The link is a web page: this part is downloaded by clicking through it in Scout's browser. */
+  browser?: boolean
+  /** Bytes so far while Scout's browser downloads this part. */
+  capturing?: { received: number; total?: number }
 }
 
 export interface DownloadEntry {
@@ -483,8 +489,13 @@ export interface DownloadEntry {
   root: string
   /** Subfolder of `root` that holds the parts of a multi-part set, so their names always match. */
   partsFolder?: string
-  /** Downloaded file names, relative to `root`. */
+  /** Downloaded file names, relative to `root`, in part order. */
   files: string[]
+  /**
+   * The parts were found by file name in Scout's browser, so their number is
+   * not known up front. The archive's own headers tell when the last one arrived.
+   */
+  openEnded?: boolean
   /** Extracted folder name, relative to `root`. */
   folder?: string
   /** Something the user should know that is not a failure, e.g. RAR without 7-Zip. */
@@ -508,6 +519,13 @@ export interface InAppBrowserContext {
   passwords?: string[]
   entryId?: string
   reason?: string
+  /** The parts of a multi-part upload when the page opened is one of them. */
+  set?: {
+    /** Host of each part's link, in order. */
+    hosts: string[]
+    /** Index of the part whose page is open. */
+    active?: number
+  }
 }
 
 export interface InAppBrowserState {
@@ -531,6 +549,8 @@ export interface InAppBrowserState {
     entryId: string
     fileName: string
   }
+  /** Something Scout did instead of downloading, e.g. skipping a part it already has. */
+  notice?: string
 }
 
 export interface TorrentClient {

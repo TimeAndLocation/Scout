@@ -89,6 +89,64 @@ export function mirrorParts(links: DownloadLink[], selected: number): DownloadLi
   return parts.map(({ item }) => item)
 }
 
+/** One part of a multi-part upload, as Scout's browser offers it. */
+export interface PartLink {
+  url: string
+  host: string
+  /** The link is a web page, so the part is downloaded by clicking through it in the browser. */
+  browser: boolean
+}
+
+const MAX_SET_PARTS = 500
+
+function hostName(raw: string): string {
+  return parse(raw)?.hostname.replace(/^www\./, '') ?? ''
+}
+
+/**
+ * Every part of a multi-part upload when the chosen link is one of them, in
+ * order: the chosen mirror's own parts first, gaps filled from other mirrors
+ * that number their parts the same way (part 1 on one host, part 2 on
+ * another). Undefined for a single-file link or when a part has no link.
+ */
+export function partLinks(links: DownloadLink[], selected: number): { parts: PartLink[]; active: number } | undefined {
+  const link = links[selected]
+  const own = link && partInfo(link)
+  if (!own || !own.index) return
+  const numbered = links
+    .map((item) => ({ item, info: partInfo(item) }))
+    .filter((entry): entry is { item: DownloadLink; info: PartInfo } =>
+      !!entry.info?.index && linkAction(entry.item) !== 'torrent' && (!entry.item.hostWarning || entry.item === link))
+  const same = numbered.filter(({ info }) => info.key === own.key)
+  const total = Math.max(own.total ?? 0, ...same.map(({ info }) => Math.max(info.index, info.total ?? 0)))
+  if (total < 2 || total > MAX_SET_PARTS) return
+  const parts: PartLink[] = []
+  for (let index = 1; index <= total; index++) {
+    const pick = same.find(({ info }) => info.index === index) ??
+      numbered.find(({ info }) => info.index === index && (!info.total || info.total === total))
+    if (!pick) return
+    parts.push({ url: pick.item.url, host: pick.item.host ?? hostName(pick.item.url), browser: linkAction(pick.item) === 'browser' })
+  }
+  return { parts, active: own.index - 1 }
+}
+
+/** A volume of a split archive: "Game.part02.rar" or "Game.7z.002". `stem` names its set, lowercased. */
+export interface Volume {
+  stem: string
+  /** 1-based volume number. */
+  index: number
+  /** True for a byte-split file (".001"), false for a RAR volume (".part1.rar"). */
+  split: boolean
+}
+
+export function volumeOf(name: string): Volume | undefined {
+  const rar = name.match(/^(.+)\.part(\d{1,4})\.rar$/i)
+  if (rar && Number(rar[2]) > 0) return { stem: `${rar[1].toLowerCase()}.rar`, index: Number(rar[2]), split: false }
+  const split = name.match(/^(.+)\.(\d{3})$/)
+  if (split && Number(split[2]) > 0) return { stem: split[1].toLowerCase(), index: Number(split[2]), split: true }
+  return undefined
+}
+
 /** Words that follow "password" in prose but are never the password itself. */
 const NOT_A_PASSWORD = new Set([
   'protected', 'protection', 'required', 'needed', 'none', 'no', 'n/a', 'na', 'nil', 'nothing', 'empty', 'blank',

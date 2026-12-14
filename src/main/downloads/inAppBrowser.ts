@@ -2,6 +2,7 @@ import { BrowserWindow, nativeTheme, shell, WebContentsView, type DownloadItem, 
 import { existsSync } from 'node:fs'
 import { IPC } from '@shared/ipc'
 import { chromeColors } from '@shared/theme'
+import type { PartLink } from '@shared/downloads'
 import type { BrowserBounds, InAppBrowserContext, InAppBrowserState } from '@shared/types'
 import { decidePopupAction, sanitizeBounds, shouldBlockRequest, uniqueDownloadName } from './browserPolicy'
 import { hostsSession } from './hosts/browser'
@@ -21,8 +22,12 @@ export interface BrowserCaptureContext extends InAppBrowserContext {
   /** Download root folder (parent of `partsFolder` if any). */
   root: string
   partsFolder?: string
-  /** Part index being replaced when opened for a fallback entry. */
-  partIndex?: number
+  /** Every part's link when the page is one part of a multi-part upload. */
+  parts?: PartLink[]
+  /** The part whose page is open, so a file without a part number goes there. */
+  activePart?: number
+  /** Entries this tab started for split archives found by file name, by volume stem. */
+  volumeEntries?: Record<string, string>
 }
 
 export interface CapturedBrowserDownload {
@@ -30,10 +35,23 @@ export interface CapturedBrowserDownload {
   tempPath: string
   finalName: string
   dir: string
-  context: BrowserCaptureContext
+  entryId: string
+  partIndex: number
 }
 
-type CaptureHandler = (capture: CapturedBrowserDownload) => string | undefined
+/** Where a captured file goes, or why Scout skips it. */
+export type CapturePlacement =
+  | { dir: string; entryId: string; partIndex: number; context: BrowserCaptureContext }
+  | { skip: string }
+
+interface CaptureHandler {
+  /** Runs synchronously inside `will-download`: picks the entry, part and folder. May bind the tab to an entry. */
+  place(fileName: string, context: BrowserCaptureContext): CapturePlacement
+  /** Tracks the file through download, extraction and the library. */
+  attach(capture: CapturedBrowserDownload): void
+  /** Frees a placed part whose file never started. */
+  release(entryId: string, partIndex: number): void
+}
 
 interface SessionHandle {
   view: WebContentsView
@@ -110,7 +128,8 @@ function publicContext(ctx: BrowserCaptureContext): InAppBrowserContext {
     flavor: ctx.flavor,
     passwords: ctx.passwords,
     entryId: ctx.entryId,
-    reason: ctx.reason
+    reason: ctx.reason,
+    set: ctx.parts && ctx.parts.length > 1 ? { hosts: ctx.parts.map((part) => part.host), active: ctx.activePart } : undefined
   }
 }
 
@@ -236,8 +255,24 @@ export function openInAppBrowser(rawUrl: string, context: BrowserCaptureContext,
 
   handle.onDownload = (_event, item, contents): void => {
     if (contents.id !== wc.id) return
-    const dir = handle.context.dir
     const rawName = item.getFilename() || 'download'
+    let placed: CapturePlacement
+    try {
+      if (!captureHandler) throw new Error('Downloads are not ready yet.')
+      placed = captureHandler.place(rawName, handle.context)
+    } catch (error) {
+      placed = { skip: `Scout could not save ${rawName}: ${(error as Error).message}` }
+    }
+    if ('skip' in placed) {
+      item.cancel()
+      if (handle === current) {
+        state = { ...state, notice: placed.skip }
+        broadcast()
+      }
+      return
+    }
+    handle.context = placed.context
+    const dir = placed.dir
     const finalName = uniqueDownloadName(
       (name) => {
         const full = inside(dir, name)
@@ -252,6 +287,7 @@ export function openInAppBrowser(rawUrl: string, context: BrowserCaptureContext,
       tempPath = inside(dir, `${finalName}.download`)
     } catch {
       item.cancel()
+      captureHandler!.release(placed.entryId, placed.partIndex)
       return
     }
     reservedPaths.add(finalPath)
@@ -268,13 +304,15 @@ export function openInAppBrowser(rawUrl: string, context: BrowserCaptureContext,
       }
     })
 
-    const entryId = captureHandler?.({ item, tempPath, finalName, dir, context: handle.context })
-    // A fallback entry is consumed once so subsequent clicks in the same tab create fresh entries.
-    if (handle.context.entryId) {
-      handle.context = { ...handle.context, entryId: undefined, partIndex: undefined }
-    }
-    if (handle === current && entryId) {
-      state = { ...state, context: publicContext(handle.context), captured: { entryId, fileName: finalName }, blockedPopup: undefined }
+    captureHandler!.attach({ item, tempPath, finalName, dir, entryId: placed.entryId, partIndex: placed.partIndex })
+    if (handle === current) {
+      state = {
+        ...state,
+        context: publicContext(handle.context),
+        captured: { entryId: placed.entryId, fileName: finalName },
+        blockedPopup: undefined,
+        notice: undefined
+      }
       broadcast()
     }
   }
@@ -306,7 +344,7 @@ export function openInAppBrowser(rawUrl: string, context: BrowserCaptureContext,
   wc.on('did-stop-loading', () => syncNav(handle))
   wc.on('did-navigate', () => {
     if (handle === current) {
-      state = { ...state, blockedPopup: undefined, adblockCount: 0 }
+      state = { ...state, blockedPopup: undefined, adblockCount: 0, notice: undefined }
     }
     syncNav(handle)
   })
@@ -334,7 +372,8 @@ export function openInAppBrowser(rawUrl: string, context: BrowserCaptureContext,
     adblockCount: 0,
     context: publicContext(context),
     blockedPopup: undefined,
-    captured: undefined
+    captured: undefined,
+    notice: undefined
   }
   broadcast()
   applyLayout()
@@ -374,6 +413,23 @@ export function navigateBrowser(action: 'back' | 'forward' | 'reload' | 'stop' |
   else if (action === 'forward' && nav?.canGoForward()) nav.goForward()
   else if (action === 'reload') wc.reload()
   else if (action === 'stop') wc.stop()
+}
+
+/** Loads part `index` of the open multi-part upload, so a file without a part number goes to that part. */
+export function openBrowserPart(index: unknown): void {
+  if (!current || current.view.webContents.isDestroyed()) return
+  const part = typeof index === 'number' && Number.isInteger(index) ? current.context.parts?.[index] : undefined
+  if (!part) return
+  const url = webUrl(part.url).href
+  current.context = { ...current.context, activePart: index as number }
+  state = { ...state, context: publicContext(current.context), blockedPopup: undefined, notice: undefined }
+  broadcast()
+  void current.view.webContents.loadURL(url).catch(() => undefined)
+}
+
+/** The download the open tab adds parts to, if any. */
+export function browserEntryId(): string | undefined {
+  return current && !current.view.webContents.isDestroyed() ? current.context.entryId : undefined
 }
 
 export function dismissBlockedPopup(): void {

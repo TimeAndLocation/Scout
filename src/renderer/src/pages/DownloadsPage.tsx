@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, ChevronDown, Download, ExternalLink, FolderOpen, Library, ListX, Pause, Play, RotateCcw, Trash2, Wand2 } from 'lucide-react'
+import { AlertTriangle, ChevronDown, Download, FolderOpen, Globe, Library, ListX, Pause, Play, RotateCcw, Trash2, Wand2 } from 'lucide-react'
 import { isCleanSteamFiles } from '@shared/downloads'
 import type { DownloadEntry } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
-import { canResume, formatBytePair, formatBytes, formatEta, isActive, isUnfinished, progressOf, useDownloads } from '@renderer/lib/downloads'
+import { canResume, formatBytePair, formatBytes, formatEta, isActive, isUnfinished, partsDone, progressOf, useDownloads } from '@renderer/lib/downloads'
 import { formatDay, formatRelative } from '@renderer/lib/format'
 import { useLibrary } from '@renderer/lib/library'
 import { useQuery } from '@tanstack/react-query'
@@ -33,7 +33,7 @@ function emulatorText(entry: DownloadEntry): { text: string; tone: string; title
 
 /** Overall size: "31.2 of 52.8 GB" while running, the final size when done. */
 function sizeText(entry: DownloadEntry): { text: string; muted?: boolean } {
-  if (entry.status === 'browser') return { text: 'Size unknown', muted: true }
+  if (entry.status === 'browser') return entry.received ? { text: formatBytes(entry.received) } : { text: 'Size unknown', muted: true }
   if (entry.status === 'downloading' || entry.status === 'paused' || entry.status === 'failed' || entry.status === 'queued') {
     if (!entry.received) return { text: entry.total ? formatBytes(entry.total) : '' }
     return { text: entry.total ? formatBytePair(entry.received, entry.total) : formatBytes(entry.received) }
@@ -44,8 +44,12 @@ function sizeText(entry: DownloadEntry): { text: string; muted?: boolean } {
 
 /** Which part of a multi-part set is in flight: "Part 7 of 12". Bytes per part live in the details. */
 function partText(entry: DownloadEntry): string {
-  if (entry.parts <= 1 || (entry.status !== 'downloading' && entry.status !== 'paused')) return ''
-  return `Part ${entry.part} of ${entry.parts}`
+  if (entry.parts <= 1) return ''
+  if (entry.status === 'browser') return `${partsDone(entry)} of ${entry.parts} parts`
+  if (entry.status !== 'downloading' && entry.status !== 'paused') return ''
+  // Browser parts can run side by side, so count them instead of naming one.
+  const running = (entry.sources ?? []).filter((source) => source.capturing).length
+  return running > 1 ? `${partsDone(entry)} of ${entry.parts} parts, ${running} downloading` : `Part ${entry.part} of ${entry.parts}`
 }
 
 function Thumb({ entry }: { entry: DownloadEntry }): ReactNode {
@@ -198,8 +202,11 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
             </RowIcon>
           )}
           {entry.status === 'browser' && entry.sourceUrl && (
-            <RowIcon label="Open the page again" onClick={() => void api.openExternal(entry.sourceUrl!)}>
-              <ExternalLink size={16} />
+            <RowIcon
+              label={entry.parts > 1 ? "Get the missing parts in Scout's browser" : "Open the page in Scout's browser"}
+              onClick={() => void act(() => api.downloads.openInBrowser(entry.id))}
+            >
+              <Globe size={16} />
             </RowIcon>
           )}
           {libraryGame && (
@@ -275,7 +282,7 @@ function DownloadRow({ entry, installed }: { entry: DownloadEntry; installed: bo
               <>
                 <dt>Parts</dt>
                 <dd className="num">
-                  {Math.min(entry.files.length, entry.parts)} of {entry.parts} downloaded
+                  {Math.min(partsDone(entry), entry.parts)} of {entry.parts} downloaded
                   {unfinished && entry.partReceived !== undefined && entry.partTotal
                     ? `, part ${entry.part} at ${formatBytePair(entry.partReceived, entry.partTotal)}`
                     : ''}
