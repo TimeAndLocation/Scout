@@ -1,38 +1,21 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { parseTopic, scoreUploader } from '../src/main/availability/csrin/parser.ts'
+import { parseTopic } from '../src/main/availability/csrin/parser.ts'
 import { groupBuilds } from '../src/main/availability/csrin/releases.ts'
 import { annotateBuilds } from '../src/main/availability/versionMatch.ts'
 
 const now = new Date(2026, 11, 13, 12).getTime()
 const fixture = readFileSync(new URL('fixtures/csrin/uploaders.html', import.meta.url), 'utf8')
 
-test('profile and edit metadata come from outside the message', () => {
-  const [original, recent] = parseTopic(fixture, now).builds
+test('edit dates come from outside the message and nothing about posters is read', () => {
+  const builds = parseTopic(fixture, now).builds
+  const [original, recent] = builds
   assert.equal(original.postedAt, new Date(2026, 11, 11, 10, 54).toISOString())
-  assert.equal(original.uploader.profileUrl, 'https://cs.rin.ru/forum/memberlist.php?mode=viewprofile&u=42')
-  assert.equal(original.uploader.name, 'Example One')
-  assert.equal(original.uploader.posts, 1200)
-  assert.equal(original.uploader.joinedAt, new Date(2020, 6, 12, 10, 45).toISOString())
-  assert.equal(original.uploader.trust, 'trusted')
-  assert.equal(recent.uploader.trust, 'new')
   assert.equal(recent.postedAt, new Date(2026, 11, 12, 15, 5).toISOString())
-})
-
-test('trust uses explicit roles or both activity and age, not colour or a donor rank', () => {
-  const rate = (days, posts, rank) => scoreUploader({
-    name: 'Example', rank, posts, joinedAt: days === undefined ? undefined : new Date(now - days * 86400000).toISOString()
-  }, now)
-  assert.equal(rate(29, 1200, 'Moderator').trust, 'new')
-  assert.equal(rate(30, 12, 'Donor').trust, 'unknown')
-  assert.equal(rate(180, 50).trust, 'established')
-  assert.equal(rate(730, 999).trust, 'established')
-  assert.equal(rate(730, 1000).trust, 'trusted')
-  assert.equal(rate(800, 5000, 'Banned').trust, 'flagged')
-  assert.equal(rate(undefined, 5000).trust, 'unknown')
-  assert.equal(rate(undefined, undefined, 'Moderator').trust, 'trusted')
-  assert.match(rate(31, 3).reasons.join(' '), /3 forum posts/)
+  // The fixture's posts carry a name, profile link, rank, post count and join date.
+  const json = JSON.stringify(builds)
+  for (const value of ['Example One', 'u=42', 'memberlist', '1200', '2020-07-12', 'uploader']) assert.equal(json.includes(value), false, value)
 })
 
 test('merge aliases before Steam matching and retain all uploads, links and separate patches', () => {
@@ -44,12 +27,11 @@ test('merge aliases before Steam matching and retain all uploads, links and sepa
   })
   assert.equal(release.match.status, 'latest')
   assert.equal(release.label, 'v1.2.34567')
-  assert.equal(release.uploader.name, 'Example One')
-  assert.equal(release.links.length, 2)
-  assert.equal(release.uploads.length, 3)
-  assert.deepEqual(release.uploads.map(upload => upload.uploader.trust), ['trusted', 'trusted', 'new'])
+  // Full builds first, newest first; the post without a release type comes last.
+  assert.deepEqual(release.uploads.map(upload => upload.id), ['p102-0', 'p101-0', 'p103-0'])
+  assert.equal(release.links.length, 1)
   const patches = groups.find(group => group.patchReason)
-  assert.deepEqual(patches.uploads.map(upload => upload.patchReason), ['Crack only', 'File under 10 MB'])
+  assert.deepEqual(patches.uploads.map(upload => upload.patchReason), ['File under 10 MB', 'Crack only'])
   assert.equal(groups.flatMap(group => group.uploads.flatMap(upload => upload.links)).length, 6)
 })
 
@@ -67,17 +49,15 @@ test('different build IDs sharing a version never absorb one another or ambiguou
   assert.equal(groups[2].buildId, undefined)
 })
 
-test('prefer known history, unmarked mirrors, full builds and then recency', () => {
+test('prefer unmarked mirrors, then the newest upload', () => {
   const [base] = parseTopic(fixture, now).builds
-  const make = (trust, year, warned = false) => ({
-    ...base, id: String(year), postedAt: String(year), uploader: { ...base.uploader, trust },
+  const make = (year, warned = false) => ({
+    ...base, id: String(year), postedAt: String(year),
     links: [{ ...base.links[0], hostWarning: warned }]
   })
-  const uploads = [make('flagged', 2026), make('new', 2025), make('established', 2021),
-    make('established', 2022), make('unknown', 2023), make('trusted', 2024, true)]
+  const uploads = [make(2026, true), make(2021), make(2023), make(2022)]
   assert.equal(groupBuilds(uploads)[0].id, 'release:build:12345678')
-  assert.equal(groupBuilds(uploads)[0].uploads[0].id, '2022')
-  assert.equal(groupBuilds(uploads.slice(0, 2).concat(make('unknown', 2020)))[0].uploader.trust, 'unknown')
+  assert.equal(groupBuilds(uploads)[0].uploads[0].id, '2023')
 })
 
 test('patch keywords, decimal comma sizes and unversioned files are handled without discarding links', () => {
@@ -110,17 +90,15 @@ test('patch keywords, decimal comma sizes and unversioned files are handled with
   assert.equal(multi[1].patchReason, 'Patch or fix')
 })
 
-test('prefer directly downloadable mirrors among reputable accounts without letting unrated beat trusted', () => {
+test('prefer mirrors Scout can download directly over browser-only hosts', () => {
   const [base] = parseTopic(fixture, now).builds
-  const make = (id, trust, url, kind = 'filehost') => ({
-    ...base, id, uploader: { ...base.uploader, trust },
-    links: [{ url, host: new URL(url).hostname, kind, label: 'mirror', hostWarning: false }]
+  const make = (id, url, postedAt) => ({
+    ...base, id, postedAt,
+    links: [{ url, host: new URL(url).hostname, kind: 'filehost', label: 'mirror', hostWarning: false }]
   })
-  const trustedBrowser = make('trusted-browser', 'trusted', 'https://filesyard.com/f/abc12345')
-  const establishedDirect = make('est-pixeldrain', 'established', 'https://pixeldrain.com/u/AbCd1234')
-  const unknownDirect = make('unk-pixeldrain', 'unknown', 'https://pixeldrain.com/u/EfGh5678')
-  assert.equal(groupBuilds([trustedBrowser, establishedDirect, unknownDirect])[0].uploads[0].id, 'est-pixeldrain')
-  assert.equal(groupBuilds([trustedBrowser, unknownDirect])[0].uploads[0].id, 'trusted-browser')
+  const browser = make('browser', 'https://filesyard.com/f/abc12345', '2026')
+  const direct = make('pixeldrain', 'https://pixeldrain.com/u/AbCd1234', '2024')
+  assert.equal(groupBuilds([browser, direct])[0].uploads[0].id, 'pixeldrain')
 })
 
 test('tiny torrent metadata is not the game size and a note after mirrors is not a patch heading', () => {

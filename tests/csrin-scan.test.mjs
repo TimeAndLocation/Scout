@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { TopicPageStore } from '../src/main/availability/csrin/pageCache.ts'
-import { withoutUploaders } from '../src/shared/availability.ts'
 import { parseTopic } from '../src/main/availability/csrin/parser.ts'
 import { AdaptiveScheduler, assembleBuilds, planOffsets, selectTargetOffsets } from '../src/main/availability/csrin/scheduler.ts'
 
@@ -141,47 +140,19 @@ test('AdaptiveScheduler defaults stay well inside the forum burst and space requ
   for (let i = 3; i < starts.length; i++) assert.ok(starts[i] - starts[i - 1] >= 35, `gap ${i} was ${starts[i] - starts[i - 1]}ms`)
 })
 
-test('TopicPageStore never keeps uploader details in memory or on disk', () => {
+test('TopicPageStore deletes cache files from older versions instead of reading them', () => {
   const dir = mkdtempSync(join(tmpdir(), 'scout-pagecache-'))
   const file = join(dir, 'csrin-pages.json')
   try {
-    const t0 = 1_000_000
-    const uploader = {
-      name: 'Example One', profileUrl: 'https://cs.rin.ru/forum/memberlist.php?mode=viewprofile&u=42',
-      rank: 'Member', posts: 1200, joinedAt: '2020-07-12T10:45:00.000Z', trust: 'trusted', reasons: ['1,200 forum posts']
+    // Version 4 and older could carry uploader fields.
+    for (const version of [3, 4]) {
+      writeFileSync(file, JSON.stringify({ version, topics: {} }))
+      assert.equal(new TopicPageStore(file).getTopicPages('63720', 15, 1_000_000).size, 0)
+      assert.equal(existsSync(file), false)
     }
-    const anonymous = { id: 'p101-0', label: 'v0.9', links: [] }
-    const store = new TopicPageStore(file, 1000, 2)
-    store.setPage('63720', 15, 15, {
-      savedAt: t0, postCount: 15, firstPostId: '16', builds: [{ id: 'p100-0', label: 'v1.0', links: [], uploader }, anonymous]
-    }, t0)
-    const [kept, plain] = store.getTopicPages('63720', 15, t0).get(15).builds
-    assert.equal(kept.uploader, undefined)
-    assert.equal(kept.uploaderCleared, true)
-    assert.deepEqual(plain, anonymous)
-    store.flush()
-    const disk = readFileSync(file, 'utf8')
-    for (const value of ['Example One', 'u=42', 'Member', '1200', '2020-07-12', 'trusted']) assert.equal(disk.includes(value), false, value)
-
-    // Files from older versions may hold uploader details: they are deleted, not read.
-    writeFileSync(file, JSON.stringify({ version: 3, topics: {} }))
-    assert.equal(new TopicPageStore(file).getTopicPages('63720', 15, t0).size, 0)
-    assert.equal(existsSync(file), false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
-})
-
-test('withoutUploaders drops uploader details from every build and upload', () => {
-  const uploader = { name: 'Example One', trust: 'flagged', reasons: [] }
-  const upload = { id: 'p1-0', label: 'v1', links: [], uploader }
-  const result = { status: 'found', builds: [{ ...upload, uploads: [upload, { id: 'p2-0', label: 'v1', links: [] }] }], otherTopics: [], checkedAt: 0, mock: false }
-  const cleared = withoutUploaders(result)
-  assert.equal(JSON.stringify(cleared).includes('Example One'), false)
-  assert.equal(cleared.builds[0].uploaderCleared, true)
-  assert.equal(cleared.builds[0].uploads[0].uploaderCleared, true)
-  assert.equal(cleared.builds[0].uploads[1].uploaderCleared, undefined)
-  assert.equal(result.builds[0].uploader, uploader)
 })
 
 test('TopicPageStore persists full historical pages, enforces anchor/TTL/LRU, and clears cleanly', () => {
@@ -236,21 +207,3 @@ test('parseTopic reports firstPostId and lastPostId for shift detection', () => 
   assert.equal(parsed.lastPostId, '3373864')
 })
 
-test('parseTopic reads nothing about posters when uploader badges are off', async () => {
-  const { skipUploaders } = await import('../src/shared/availability.ts')
-  const html = readFileSync(new URL('fixtures/csrin/uploaders.html', import.meta.url), 'utf8')
-  const on = parseTopic(html, Date.UTC(2026, 11, 3, 1))
-  assert.ok(on.builds.some((build) => build.uploader), 'fixture has uploader details')
-  const off = parseTopic(html, Date.UTC(2026, 11, 3, 1), { uploaders: false })
-  assert.equal(off.builds.length, on.builds.length)
-  for (const build of off.builds) {
-    assert.equal(build.uploader, undefined)
-    assert.equal(build.uploaderSkipped, true)
-  }
-  // Builds from sample data or the disk cache get the same treatment.
-  const skipped = skipUploaders([{ ...on.builds[0], uploaderCleared: true, uploads: [on.builds[0]] }])
-  assert.equal(skipped[0].uploader, undefined)
-  assert.equal(skipped[0].uploaderCleared, undefined)
-  assert.equal(skipped[0].uploaderSkipped, true)
-  assert.equal(skipped[0].uploads[0].uploader, undefined)
-})

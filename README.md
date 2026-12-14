@@ -28,7 +28,7 @@ Scout automates the process for you, allowing you to go to any particular steam 
 Browse Steam's catalog by search, tags, sort order, and region without storefront clutter. Every game page displays its banner, description, screenshots, system requirements, and review score; clicking the score opens a slide-over **Reviews** drawer with sentiment and sort filters.
 
 ### Live Availability & Version Matching
-Press **Check availability** on any game page (or search manually in **Forum search**) to scan the game's `cs.rin.ru` thread across pages. Scout groups multi-mirror posts by release, can rate uploader history if you turn on **Uploader badges** (off by default; uploader details are never cached or stored), separates patches/fixes from full builds, and cross-checks every build against Steam's live public build ID and patch notes so you can tell at a glance what is **Latest** and what is outdated.
+Press **Check availability** on any game page (or search manually in **Forum search**) to scan the game's `cs.rin.ru` thread across pages. Scout finds the topic through the forum's own `cs.rin.ru/app/<appId>` link, reads at most 25 pages, groups multi-mirror posts by release, separates patches/fixes from full builds, and cross-checks every build against Steam's live public build ID and patch notes so you can tell at a glance what is **Latest** and what is outdated.
 
 ![Game page with cs.rin.ru availability table](docs/screenshots/game-availability.png)
 
@@ -103,7 +103,7 @@ If Electron reports a missing binary on first launch, run `node node_modules/ele
 
 | Guide | What it covers |
 | --- | --- |
-| [**Availability & Forum Checker**](docs/AVAILABILITY.md) | `cs.rin.ru` session handling, polite request pacing, build grouping, opt-in uploader badges, Steam version matching, and debugging |
+| [**Availability & Forum Checker**](docs/AVAILABILITY.md) | `cs.rin.ru` session handling, polite request pacing, build grouping, Steam version matching, and debugging |
 | [**Downloads, Hosts & Emulator**](docs/DOWNLOADS.md) | Resumable transfers, multi-part archives, all 8 file-host resolvers, DNS-over-HTTPS / ECH mirror handling, in-app browser, torrent hand-off, and `gbe_fork` |
 | [**Local Library**](docs/LIBRARY.md) | Library ingestion, executable ranking and Steam launch options, process/playtime tracking, and Steam art/news feeds |
 | [**Security Policy**](SECURITY.md) | Process sandboxing, extraction safety checks, antivirus false-positive notes, and vulnerability reporting |
@@ -158,7 +158,7 @@ Scout is already usable end-to-end, but a few rough edges remain before calling 
 
 ## Disclaimer
 
-Scout is an independent desktop utility that indexes public Steam metadata and reads forum threads on your behalf. It does **not** host, distribute, scan, or vouch for any third-party files. A Steam build match or uploader history badge is informational, never a guarantee of file safety or availability. Please support developers when you can, and follow the laws of your jurisdiction.
+Scout is an independent desktop utility that indexes public Steam metadata and reads forum threads on your behalf. It does **not** host, distribute, scan, or vouch for any third-party files. A Steam build match is informational, never a guarantee of file safety or availability. Please support developers when you can, and follow the laws of your jurisdiction.
 
 ## License
 

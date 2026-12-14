@@ -21,8 +21,6 @@ export type ProviderResult = Omit<AvailabilityResult, 'provider' | 'mock' | 'che
 export interface GameRef {
   appId: number
   name: string
-  /** Maximum topic pages to scan (page 1 plus newest pages). Omit for a full scan. */
-  maxPages?: number
 }
 
 export interface TopicRef {
@@ -31,8 +29,6 @@ export interface TopicRef {
   title?: string
   /** Known when the topic was opened from a game page or links a store page. */
   appId?: number
-  /** Maximum topic pages to scan (page 1 plus newest pages). Omit for a full scan. */
-  maxPages?: number
 }
 
 export interface AvailabilityProvider {

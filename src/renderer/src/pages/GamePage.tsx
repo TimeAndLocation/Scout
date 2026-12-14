@@ -2,14 +2,14 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { Link, useLocation, useParams, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, ExternalLink, MessagesSquare } from 'lucide-react'
-import { DEFAULT_SCAN_DEPTH, type ArtColor, type ForumTopic, type GameDetails, type GameSummary, type ScanDepth } from '@shared/types'
+import type { ArtColor, ForumTopic, GameDetails, GameSummary } from '@shared/types'
 import { lightAccentLightness, tintChroma } from '@shared/theme'
 import { api, errorInfo } from '@renderer/lib/api'
 import { decodeEntities, formatNumber, reviewBand } from '@renderer/lib/format'
 import { useSettings } from '@renderer/lib/settings'
 import { useAvailabilityCheck } from '@renderer/lib/useAvailability'
 import { useSetCrumb } from '@renderer/lib/crumb'
-import { AvailabilityPanel, CheckAvailabilityButton, scanDepthToMaxPages } from '@renderer/components/AvailabilityPanel'
+import { AvailabilityPanel, CheckAvailabilityButton } from '@renderer/components/AvailabilityPanel'
 import { ReviewsDrawer } from '@renderer/components/ReviewsDrawer'
 import { ScreenshotGallery } from '@renderer/components/ScreenshotGallery'
 import { SteamHtml } from '@renderer/components/SteamHtml'
@@ -168,8 +168,6 @@ export function GamePage(): ReactNode {
 
   const check = useAvailabilityCheck(`game:${appId}`)
   const actionBarRef = useRef<HTMLDivElement>(null)
-  const [scanDepth, setScanDepth] = useState<ScanDepth>(DEFAULT_SCAN_DEPTH)
-  useEffect(() => setScanDepth(DEFAULT_SCAN_DEPTH), [appId])
   // The drawer lives in the URL so Back closes it.
   const [params, setParams] = useSearchParams()
   const reviewsOpen = params.get('reviews') === '1'
@@ -180,12 +178,11 @@ export function GamePage(): ReactNode {
   useSetCrumb(name || (details.isError ? `App ${appId}` : ''))
   const tint = useArtTint(d?.headerImage ?? summary?.headerImage)
 
-  const runGame = (depth: ScanDepth = scanDepth): void => {
-    setScanDepth(depth)
-    void check.run((id) => api.availability.checkGame(id, { appId, name, maxPages: scanDepthToMaxPages(depth) }))
+  const runGame = (): void => {
+    void check.run((id) => api.availability.checkGame(id, { appId, name }))
   }
   const runTopic = (t: ForumTopic): void =>
-    void check.run((id) => api.availability.checkTopic(id, { url: t.url, title: t.title, appId, maxPages: scanDepthToMaxPages(scanDepth) }))
+    void check.run((id) => api.availability.checkTopic(id, { url: t.url, title: t.title, appId }))
 
   if (details.isError) {
     // Without a store page Scout can still look on cs.rin.ru, by title when the Store passed one along.
@@ -217,7 +214,7 @@ export function GamePage(): ReactNode {
   return (
     <div className={tint ? 'game-tint' : undefined} style={tint}>
       <StickyHeader watch={actionBarRef} image={d?.headerImage ?? summary?.headerImage} name={name}>
-        <CheckAvailabilityButton label={checkLabel} running={running} disabled={!name} quiet={hasBuilds} depth={scanDepth} onCheck={runGame} />
+        <CheckAvailabilityButton label={checkLabel} running={running} disabled={!name} quiet={hasBuilds} onCheck={runGame} />
       </StickyHeader>
       <Hero key={appId} appId={appId} name={name} pending={!d} image={d?.heroImage} capsule={d?.headerImage ?? summary?.headerImage} />
 
@@ -251,7 +248,6 @@ export function GamePage(): ReactNode {
             running={running}
             disabled={!name}
             quiet={hasBuilds}
-            depth={scanDepth}
             onCheck={runGame}
           />
           <button className="btn lg outline" onClick={() => void api.openExternal(`https://store.steampowered.com/app/${appId}/`)}>

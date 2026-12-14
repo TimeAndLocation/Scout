@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { linkAction, mirrorParts } from '@shared/downloads'
 import { mirrorRank } from '@shared/hosts'
-import type { BuildCandidate, BuildMatchStatus, BuildUpload, DownloadLink, ForumTopic, LinkKind, ScanDepth, TorrentClient, Uploader } from '@shared/types'
+import type { BuildCandidate, BuildMatchStatus, BuildUpload, DownloadLink, ForumTopic, LinkKind, TorrentClient } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { isActive, useDownloads, useTorrentClients } from '@renderer/lib/downloads'
 import { useSettings } from '@renderer/lib/settings'
@@ -27,7 +27,6 @@ import { formatDate, formatRelative, hostOf } from '@renderer/lib/format'
 import { useAuthActions, type CheckState } from '@renderer/lib/useAvailability'
 import { useDismiss } from '@renderer/lib/useDismiss'
 import { Spinner, StatePanel } from './ui'
-import { Dialog } from './Dialog'
 
 const MATCH: Record<BuildMatchStatus, { label: string; tone: string }> = {
   latest: { label: 'Latest', tone: 'success' },
@@ -71,31 +70,12 @@ function CopyButton({ text }: { text: string }): ReactNode {
   )
 }
 
-const TRUST: Record<Uploader['trust'], { label: string; tone: string }> = {
-  trusted: { label: 'Trusted uploader', tone: 'success' },
-  established: { label: 'Established', tone: 'info' },
-  unknown: { label: 'Unrated', tone: '' },
-  new: { label: 'New account', tone: 'warning' },
-  flagged: { label: 'Flagged', tone: 'danger' }
-}
-
-const CLEARED_NOTE = 'Scout does not keep uploader details after a check. Check again to see them.'
-const SKIPPED_NOTE = 'Uploader badges are off, so links need a look before opening. You can turn them on in Settings.'
-
-function TrustBadge({ upload }: { upload: BuildUpload }): ReactNode {
-  const { uploader } = upload
-  if (!uploader) return upload.uploaderCleared ? <span className="badge" title={CLEARED_NOTE}>Not kept</span> : null
-  const { label, tone } = TRUST[uploader.trust]
-  return <span className={`badge ${tone}`} title={uploader.reasons.join('\n')}>{label}</span>
-}
-
 function UploadInfo({ upload, showPasswords = false }: { upload: BuildUpload; showPasswords?: boolean }): ReactNode {
-  const { uploader, postedAt, flavor, patchReason } = upload
+  const { postedAt, flavor, patchReason } = upload
   return (
     <div className="upload-info">
       <div className="upload-meta">
-        <strong>{uploader?.name ?? (upload.uploaderSkipped ? 'Upload' : upload.uploaderCleared ? 'Uploader' : 'Unknown uploader')}</strong>
-        <TrustBadge upload={upload} />
+        <strong>{upload.label}</strong>
         {postedAt && <time>{formatDate(postedAt)}</time>}
       </div>
       <div className="upload-meta">
@@ -103,8 +83,6 @@ function UploadInfo({ upload, showPasswords = false }: { upload: BuildUpload; sh
         <span>{upload.links.find((link) => link.size)?.size ?? 'Size unknown'}</span>
         {patchReason && patchReason !== flavor && <span>{patchReason}</span>}
       </div>
-      {uploader && <p>{uploader.reasons.join(', ')}</p>}
-      {!uploader && upload.uploaderCleared && <p>{CLEARED_NOTE}</p>}
       {showPasswords && upload.passwords?.length ? (
         <p className="build-password">
           <span>Password</span>
@@ -279,9 +257,7 @@ function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: bool
   const { run, label, inDownloads } = useLinkActions(build)
   const uploads = build.uploads ?? [build]
   const preferred = uploads[0]
-  // Without a fresh uploader check, links need a look before opening.
-  const checked = preferred.uploader?.trust !== 'flagged' && !preferred.uploaderCleared && !preferred.uploaderSkipped
-  const index = checked ? mainLink(preferred.links) : -1
+  const index = mainLink(preferred.links)
   const direct = index >= 0 ? preferred.links[index] : undefined
   const action = direct && linkAction(direct)
   const existing = direct && action !== 'torrent' ? inDownloads(direct) : undefined
@@ -322,8 +298,7 @@ function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: bool
         className={`${cls} download-btn`}
         disabled={busy}
         onClick={() => void main()}
-        title={direct ? [label(preferred, index), build.uploader?.name, direct.label, direct.note].filter(Boolean).join(', ') :
-          preferred.uploaderSkipped ? 'Uploader badges are off. Look over the links before opening one.' : 'Review warnings before opening a link'}
+        title={direct ? [label(preferred, index), direct.label, direct.note].filter(Boolean).join(', ') : 'Review warnings before opening a link'}
       >
         {mainIcon}
         {mainLabel}
@@ -357,7 +332,7 @@ function BuildRow({ build, compared, primary }: { build: BuildCandidate; compare
   const matchLabel = build.match?.status === 'branch' ? 'Steam branch' : match.label
   const detail = compared && build.match && build.match.status !== 'unknown' ? build.match.detail : undefined
   const size = build.links.find((l) => l.size)?.size
-  const hasDetails = !!(detail || build.notes || build.sourcePostUrl || build.uploader || build.uploaderCleared)
+  const hasDetails = !!(detail || build.notes || build.sourcePostUrl)
 
   return (
     <li className={`build-row${expanded ? ' expanded' : ''}`}>
@@ -372,7 +347,6 @@ function BuildRow({ build, compared, primary }: { build: BuildCandidate; compare
         </span>
         <span className="build-status">{compared && <span className={`badge ${match.tone}`} title={detail}>{matchLabel}</span>}</span>
         <span className="build-muted build-type">{build.flavor}</span>
-        <span className="build-trust"><TrustBadge upload={build} /></span>
         <span className="build-muted num build-size">{size}</span>
         <span className="build-muted build-date">
           {build.postedAt && <time title={formatDate(build.postedAt)}>{formatRelative(build.postedAt)}</time>}
@@ -383,7 +357,6 @@ function BuildRow({ build, compared, primary }: { build: BuildCandidate; compare
       </div>
       {expanded && (
         <div className="build-details">
-          {(build.uploader || build.uploaderCleared) && <UploadInfo upload={build} />}
           {detail && <p>{detail}.</p>}
           {build.notes && <p>{build.notes}</p>}
           {build.passwords?.length ? (
@@ -397,12 +370,6 @@ function BuildRow({ build, compared, primary }: { build: BuildCandidate; compare
               ))}
             </p>
           ) : null}
-          {build.uploader && <p>Forum history does not verify file safety.</p>}
-          {build.uploader?.profileUrl && (
-            <button className="btn ghost sm" onClick={openExternal(build.uploader.profileUrl)}>
-              View profile <ExternalLink size={12} />
-            </button>
-          )}
           {build.sourcePostUrl && (
             <button className="btn ghost sm" onClick={openExternal(build.sourcePostUrl)}>
               View post
@@ -422,8 +389,6 @@ function BuildTable({ builds, compared }: { builds: BuildCandidate[]; compared: 
   const unversioned = builds.filter((build) => !build.patchReason && !build.version && !build.buildId)
   const patches = builds.filter((build) => build.patchReason)
   const older = releases.slice(VISIBLE_VERSIONS)
-  const anyUploader = builds.some((build) => !!(build.uploader || build.uploaderCleared))
-  const skipped = builds.length > 0 && builds.every((build) => build.uploaderSkipped)
   const rows = (items: BuildCandidate[]) => (
     <ul className="build-list">
       {items.map((build) => <BuildRow key={build.id} build={build} compared={compared && !!(build.version || build.buildId)} primary={build === releases[0]} />)}
@@ -439,19 +404,12 @@ function BuildTable({ builds, compared }: { builds: BuildCandidate[]; compared: 
     )
   }
   return (
-    <div className={`build-table${anyUploader ? '' : ' no-trust'}`}>
-      {skipped && (
-        <p className="avail-note">
-          {SKIPPED_NOTE}
-          <Link to="/settings">Open Settings</Link>
-        </p>
-      )}
+    <div className="build-table">
       <div className="build-line build-header" aria-hidden>
         <span />
         <span>Version</span>
         <span className="build-status">{compared ? 'Status' : ''}</span>
         <span className="build-type">Type</span>
-        <span className="build-trust">Uploader</span>
         <span className="build-size">Size</span>
         <span className="build-date">Updated</span>
         <span />
@@ -464,17 +422,6 @@ function BuildTable({ builds, compared }: { builds: BuildCandidate[]; compared: 
   )
 }
 
-export const SCAN_DEPTH_OPTIONS: Array<{ value: ScanDepth; label: string }> = [
-  { value: 25, label: 'Last 25 pages' },
-  { value: 50, label: 'Last 50 pages' },
-  { value: 100, label: 'Last 100 pages' },
-  { value: 'all', label: 'Full scan' }
-]
-
-export function scanDepthToMaxPages(depth: ScanDepth): number | undefined {
-  return depth === 'all' ? undefined : depth
-}
-
 interface CheckAvailabilityButtonProps {
   label: string
   runningLabel?: string
@@ -483,11 +430,10 @@ interface CheckAvailabilityButtonProps {
   size?: 'md' | 'lg'
   /** Secondary once builds are on screen, so Download is the one primary action. */
   quiet?: boolean
-  depth: ScanDepth
-  onCheck(depth: ScanDepth): void
+  onCheck(): void
 }
 
-/** Primary availability button with a connected scan-depth dropdown arrow. */
+/** Starts a check: page 1 plus the newest pages, capped in the main process (see MAX_SCAN_PAGES). */
 export function CheckAvailabilityButton({
   label,
   runningLabel = 'Checking…',
@@ -495,98 +441,18 @@ export function CheckAvailabilityButton({
   disabled,
   size = 'md',
   quiet = false,
-  depth,
   onCheck
 }: CheckAvailabilityButtonProps): ReactNode {
-  const [open, setOpen] = useState(false)
-  const [confirmFull, setConfirmFull] = useState(false)
-  const close = useCallback(() => setOpen(false), [])
-  const ref = useDismiss(open, close)
-  // A full scan can read hundreds of pages from a donation-funded forum, so it asks first.
-  const start = (next: ScanDepth): void => {
-    setOpen(false)
-    if (next === 'all') setConfirmFull(true)
-    else onCheck(next)
-  }
-  const current = SCAN_DEPTH_OPTIONS.find((option) => option.value === depth) ?? SCAN_DEPTH_OPTIONS[0]
-  const cls = `btn${quiet ? ' quiet' : ' primary'}${size === 'lg' ? ' lg' : ''}`
-  const isDisabled = !!(disabled || running)
-
   return (
-    <div className="popover-anchor check-split" ref={ref}>
-      <button
-        type="button"
-        className={`${cls} check-btn`}
-        disabled={isDisabled}
-        title={current.label}
-        onClick={() => start(depth)}
-      >
-        <PackageSearch size={size === 'lg' ? 17 : 16} />
-        {running ? runningLabel : label}
-      </button>
-      <button
-        type="button"
-        className={`${cls} check-options`}
-        disabled={isDisabled}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`Scan depth: ${current.label}`}
-        title={`Scan depth: ${current.label}`}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <ChevronDown size={size === 'lg' ? 15 : 14} />
-      </button>
-      {open && (
-        <div role="menu" aria-label="Scan depth" className="popover select-menu check-menu">
-          {SCAN_DEPTH_OPTIONS.map((option) => {
-            const selected = option.value === depth
-            return (
-              <button
-                key={String(option.value)}
-                type="button"
-                role="menuitemradio"
-                aria-checked={selected}
-                className={`check-menu-item${selected ? ' selected' : ''}`}
-                onClick={() => start(option.value)}
-              >
-                <span>{option.label}</span>
-                {selected && <Check size={14} />}
-              </button>
-            )
-          })}
-        </div>
-      )}
-      {confirmFull && (
-        <Dialog
-          title="Scan every page?"
-          sub="Big topics can have hundreds of pages."
-          onClose={() => setConfirmFull(false)}
-          footer={
-            <>
-              <span className="spacer" />
-              <button className="btn" onClick={() => setConfirmFull(false)}>
-                Cancel
-              </button>
-              <button
-                className="btn primary"
-                onClick={() => {
-                  setConfirmFull(false)
-                  onCheck('all')
-                }}
-              >
-                Scan every page
-              </button>
-            </>
-          }
-        >
-          <p>
-            Scout reads cs.rin.ru slowly, about one page every two seconds after the first few, so the forum is not
-            overloaded. A full scan of a large topic can take several minutes. The newest pages usually have the
-            current builds.
-          </p>
-        </Dialog>
-      )}
-    </div>
+    <button
+      type="button"
+      className={`btn${quiet ? ' quiet' : ' primary'}${size === 'lg' ? ' lg' : ''}`}
+      disabled={!!(disabled || running)}
+      onClick={onCheck}
+    >
+      <PackageSearch size={size === 'lg' ? 17 : 16} />
+      {running ? runningLabel : label}
+    </button>
   )
 }
 
@@ -755,11 +621,11 @@ export function AvailabilityPanel({ state, onRun, onCancel, onCheckTopic, search
         </GameContext.Provider>
       )}
 
-      {result && result.otherTopics.length > 0 && onCheckTopic && (
+      {result && ((result.otherTopics.length > 0 && onCheckTopic) || (result.status === 'found' && searchHint)) && (
         <div className="avail-other">
-          <h4>Wrong topic? Check another</h4>
+          <h4>{onCheckTopic && result.otherTopics.length ? 'Wrong topic? Check another' : 'Wrong topic?'}</h4>
           <ul>
-            {result.otherTopics.map((t) => (
+            {onCheckTopic && result.otherTopics.map((t) => (
               <li key={t.id}>
                 <button onClick={() => onCheckTopic(t)}>
                   <span className="topic">{t.title}</span>

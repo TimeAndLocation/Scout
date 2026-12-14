@@ -3,11 +3,10 @@ import { join } from 'node:path'
 import { AppError } from '@shared/ipc'
 import type { BuildUpload, ForumTopic } from '@shared/types'
 import { createCache, onClearCaches, type TtlCache } from '../../services/cache'
-import { getSettings } from '../../services/settings'
 import { emptyResult, type AvailabilityProvider, type ProviderContext, type ProviderResult, type TopicRef } from '../provider'
 import { currentSession, fetchHtml, onSessionChange, signedOut } from './client'
 import { RECENT_TAIL_PAGES, TopicPageStore } from './pageCache'
-import { CSRIN_FORUM, parseSearch, parseTopic, searchTitle, titleScore, topicUrl } from './parser'
+import { CSRIN_FORUM, CSRIN_ORIGIN, parseSearch, parseTopic, topicUrl } from './parser'
 import { groupBuilds } from './releases'
 import { AdaptiveScheduler, assembleBuilds, planOffsets, selectTargetOffsets } from './scheduler'
 
@@ -20,9 +19,16 @@ const WORKER_LIMIT = 3
 const PARTIAL_EVERY_PAGES = 10
 const FLUSH_EVERY_PAGES = 15
 const MAX_THROTTLE_RETRIES = 2
+/**
+ * Every check reads page 1 plus the newest pages, never more than this in
+ * total. Current builds sit near the end of a topic, and a hard cap keeps one
+ * check from reading hundreds of pages off a donation-funded forum.
+ */
+export const MAX_SCAN_PAGES = 25
 
-// Topic pages are never cached in memory: they carry uploader details, which
-// only live for the check that read them (see clearUploader).
+// Shown by cs.rin.ru's /app/<id> link when no topic links to that Steam app.
+const NO_APP_TOPIC = /No topic for this AppID was found/i
+
 const searches = createCache<ForumTopic[]>(4 * 60_000, 60)
 const scheduler = new AdaptiveScheduler()
 
@@ -69,7 +75,7 @@ async function readPage<Value>(
   url: string,
   signal: AbortSignal,
   cache: TtlCache<Value> | undefined,
-  parse: (html: string) => Value
+  parse: (html: string, finalUrl: string) => Value
 ): Promise<Value> {
   const session = currentSession()
   const key = `${session}:${url}`
@@ -99,7 +105,7 @@ async function readPage<Value>(
         }
         if (page.status === 401 || /ucp\.php\?.*mode=login/i.test(page.url)) requireLogin()
         if (page.status >= 400) throw new AppError('HTTP', `cs.rin.ru returned HTTP ${page.status}.`)
-        const parsed = parse(page.html)
+        const parsed = parse(page.html, page.url)
         cache?.set(key, parsed)
         return { value: { retry: false, value: parsed }, outcome: { fetchMs: page.fetchMs } }
       })
@@ -126,15 +132,29 @@ async function searchForums(query: string, ctx: ProviderContext): Promise<ForumT
   })
 }
 
+function topicPage(html: string): TopicPage {
+  const page = parseTopic(html)
+  if (page.loginRequired || page.guest) requireLogin()
+  if (page.error) throw new AppError('HTTP', page.error)
+  if (!page.signedIn || !page.topic || !page.postCount) {
+    throw new AppError('PARSE', 'Could not read this topic. Check that it is available to your account.')
+  }
+  return page
+}
+
 function readTopic(url: string, signal: AbortSignal): Promise<TopicPage> {
-  return readPage(url, signal, undefined, (html) => {
-    const page = parseTopic(html, Date.now(), { uploaders: getSettings().uploaderBadges })
-    if (page.loginRequired || page.guest) requireLogin()
-    if (page.error) throw new AppError('HTTP', page.error)
-    if (!page.signedIn || !page.topic || !page.postCount) {
-      throw new AppError('PARSE', 'Could not read this topic. Check that it is available to your account.')
-    }
-    return page
+  return readPage(url, signal, undefined, topicPage)
+}
+
+/**
+ * One request instead of a forum search: cs.rin.ru/app/<id> redirects to the
+ * oldest topic whose first post links that Steam app. Staff asked tools to use
+ * it (viewtopic.php?f=20&t=163447). Undefined means no topic has the app yet.
+ */
+function readAppTopic(appId: number, signal: AbortSignal): Promise<TopicPage | undefined> {
+  return readPage(`${CSRIN_ORIGIN}/app/${appId}`, signal, undefined, (html, finalUrl) => {
+    if (NO_APP_TOPIC.test(html) && !/\/viewtopic\.php/i.test(finalUrl)) return undefined
+    return topicPage(html)
   })
 }
 
@@ -176,7 +196,7 @@ async function checkTopic(
   const pageBuilds = new Map<number, BuildUpload[]>([[0, page.builds]])
   const plan = planOffsets(page.offsets, page.postCount)
   let topicTotalPages = 1 + plan.offsetsDescending.length
-  const targetOffsets = selectTargetOffsets(plan.offsetsDescending, ref.maxPages)
+  const targetOffsets = selectTargetOffsets(plan.offsetsDescending, MAX_SCAN_PAGES)
   if (!targetOffsets.length) {
     return buildResult(topic, ref.appId, pageBuilds, otherTopics, 1, topicTotalPages)
   }
@@ -359,48 +379,11 @@ export const csrinProvider: AvailabilityProvider = {
   checkTopic,
 
   async checkGame(game, ctx) {
-    const query = searchTitle(game.name)
-    const results = await searchForums(query, ctx)
-    const candidates = results.map((topic) => ({ topic, score: titleScore(topic.title, query) }))
-      .sort((left, right) => right.score - left.score)
-      .slice(0, 4)
-
-    let fallback: TopicPage | undefined
-    let match: TopicPage | undefined
-
-    if (candidates.length > 0) {
-      // Check top-ranked candidate first (usually matches immediately, avoiding extra requests).
-      const top = candidates[0]
-      ctx.report('Checking Steam app ID', top.topic.title)
-      const topPage = await readTopic(top.topic.url, ctx.signal)
-      if (topPage.topic?.appId === game.appId) {
-        match = topPage
-      } else {
-        if (!topPage.topic?.appId && top.score === 3) fallback = topPage
-        // Top candidate missed: check remaining candidates concurrently.
-        const rest = candidates.slice(1)
-        if (rest.length > 0) {
-          ctx.report('Checking Steam app ID', `${rest.length} more topics`)
-          const settled = await Promise.allSettled(rest.map(({ topic }) => readTopic(topic.url, ctx.signal)))
-          for (let i = 0; i < rest.length; i++) {
-            const outcome = settled[i]
-            if (outcome.status === 'rejected') throw outcome.reason
-            const page = outcome.value
-            if (page.topic?.appId === game.appId) {
-              match = page
-              break
-            }
-            if (!page.topic?.appId && rest[i].score === 3) fallback ??= page
-          }
-        }
-      }
-    }
-
-    const first = match ?? fallback
+    ctx.report('Finding the game topic', game.name)
+    const first = await readAppTopic(game.appId, ctx.signal)
     if (!first?.topic) {
-      return emptyResult({ status: 'not-found', message: `No topic on cs.rin.ru matched "${game.name}".`, otherTopics: results })
+      return emptyResult({ status: 'not-found', message: `cs.rin.ru has no topic for "${game.name}" yet.` })
     }
-    const otherTopics = results.filter((topic) => topic.id !== first.topic?.id)
-    return checkTopic({ ...first.topic, appId: game.appId, maxPages: game.maxPages }, ctx, first, otherTopics)
+    return checkTopic({ ...first.topic, appId: game.appId }, ctx, first)
   }
 }

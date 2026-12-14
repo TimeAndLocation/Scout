@@ -1,6 +1,6 @@
 import { load, type CheerioAPI, type Cheerio } from 'cheerio'
 import type { AnyNode, Element } from 'domhandler'
-import type { BuildUpload, DownloadLink, ForumTopic, Uploader, UploaderProfile } from '@shared/types'
+import type { BuildUpload, DownloadLink, ForumTopic } from '@shared/types'
 import { findPasswords } from '../../../shared/downloads.ts'
 import { isBannedHost, privatebinTarget, supportedHost } from '../../../shared/hosts.ts'
 
@@ -48,16 +48,6 @@ function insideClass(node: AnyNode, name: string): boolean {
 
 function insidePostBody(node: AnyNode): boolean {
   return insideClass(node, 'postbody')
-}
-
-function hasProfileImg(node: Element): boolean {
-  for (const child of node.children) {
-    if (child.type !== 'tag') continue
-    const el = child as Element
-    if (el.name === 'img' && el.attribs?.alt === 'Profile') return true
-    if (el.children.length && hasProfileImg(el)) return true
-  }
-  return false
 }
 
 function sessionInfo(dom: CheerioAPI) {
@@ -108,50 +98,6 @@ function count(value: string): number | undefined {
   return /^\d+$/.test(digits) ? Number(digits) : undefined
 }
 
-const ACCOUNT = { newDays: 30, establishedDays: 180, establishedPosts: 50, trustedDays: 730, trustedPosts: 1000 }
-
-export function scoreUploader(profile: UploaderProfile, now: number): Uploader {
-  const { rank, posts, joinedAt } = profile
-  const age = joinedAt ? Math.floor((now - Date.parse(joinedAt)) / 86_400_000) : NaN
-  const reasons: string[] = []
-  if (rank) reasons.push(`Rank: ${rank}`)
-  if (posts !== undefined) reasons.push(`${posts.toLocaleString('en-US')} forum ${posts === 1 ? 'post' : 'posts'}`)
-  if (joinedAt && Number.isFinite(age)) reasons.push(`Joined ${new Date(joinedAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}`)
-  let trust: Uploader['trust'] = 'unknown'
-  if (/^(?:permanently )?(?:banned|suspended)$/i.test(rank ?? '')) trust = 'flagged'
-  else if (age < ACCOUNT.newDays) trust = 'new'
-  else if (/^(?:(?:global |super )?moderator|administrator|trusted uploader)$/i.test(rank ?? '') ||
-    (age >= ACCOUNT.trustedDays && (posts ?? 0) >= ACCOUNT.trustedPosts)) trust = 'trusted'
-  else if (age >= ACCOUNT.establishedDays && (posts ?? 0) >= ACCOUNT.establishedPosts) trust = 'established'
-  else reasons.push('Not enough forum history to rate')
-  return { ...profile, trust, reasons }
-}
-
-function postAuthor(container: Cheerio<AnyNode>, now: number): Uploader | undefined {
-  const name = clean(container.find('.postauthor, .postprofile .username, .postprofile .username-coloured')
-    .filter((_, el) => !insidePostBody(el)).first().text())
-  if (!name) return
-  const profile = container.find('.profile, .postprofile').filter((_, el) => !insidePostBody(el))
-  const rank = clean(profile.find('td.postdetails, .profile-rank').first().text())
-  const details = clean(profile.find('span.postdetails, .profile-joined, .profile-posts').text())
-  const joined = details.match(/Joined:\s*(.+?)(?=Posts:|Location:|$)/i)?.[1]
-  const posts = details.match(/Posts:\s*([\d,]+)/i)?.[1]
-  let href: string | undefined
-  for (const el of container.find('div.gensmall a[href*="mode=viewprofile"], .postprofile a[href*="mode=viewprofile"]').toArray()) {
-    if (insidePostBody(el)) continue
-    if (hasProfileImg(el) || insideClass(el, 'postprofile')) {
-      href = el.attribs?.href
-      break
-    }
-  }
-  const userId = href && URL.parse(href, `${CSRIN_FORUM}/`)?.searchParams.get('u')
-  return scoreUploader({
-    name, rank: rank || undefined, posts: posts ? count(posts) : undefined,
-    joinedAt: joined ? timestamp(joined, now) : undefined,
-    profileUrl: userId && /^[1-9]\d*$/.test(userId) ? `${CSRIN_FORUM}/memberlist.php?mode=viewprofile&u=${userId}` : undefined
-  }, now)
-}
-
 function postDate(dom: CheerioAPI, container: Cheerio<AnyNode>, now: number): string | undefined {
   const metadata = container.find('.gensmall, .notice, .edited').filter((_, el) => !insidePostBody(el))
   let editText = ''
@@ -193,22 +139,6 @@ export function parseSearch(html: string, now = Date.now()) {
     clean(body.length ? body.text() : dom.root().text())
   )
   return { ...pageInfo(dom), topics: [...topics.values()], empty }
-}
-
-export function searchTitle(name: string): string {
-  return clean(name.replace(/[™®©'’]/g, '').replace(/\[[^\]]*\]/g, ' ')
-    .replace(/\b(?:digital |game of the year |goty |deluxe |definitive |ultimate |complete |standard |special |collector[s]? |premium |anniversary |enhanced |gold )+edition\b|\bgoty\b/gi, '')
-    .replace(/[^\p{L}\p{N}]+/gu, ' '))
-}
-
-export function titleScore(title: string, query: string): number {
-  const numeral = (word: string) => String(['', 'i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'].indexOf(word))
-  const normalize = (value: string) => searchTitle(value).toLowerCase().replace(/\b(?:i{1,3}|iv|vi{0,3}|ix|x)\b/g, numeral)
-  const name = normalize(title)
-  const wanted = normalize(query)
-  if (name === wanted) return 3
-  if (` ${name} `.includes(` ${wanted} `)) return 2
-  return wanted.split(' ').every((word) => name.split(' ').includes(word)) ? 1 : 0
 }
 
 const FILE_HOSTS = [
@@ -387,7 +317,7 @@ function parseBuilds(
   dom: CheerioAPI,
   body: Cheerio<Element>,
   postId: string,
-  getMeta: () => { postedAt?: string; uploader?: Uploader }
+  getPostedAt: () => string | undefined
 ): BuildUpload[] {
   // Fast exit for the majority of forum replies that contain neither anchors nor raw URLs.
   const initialAnchors = body.find('a[href]')
@@ -461,7 +391,7 @@ function parseBuilds(
   if (group.links.length) groups.push(group)
   if (!groups.length) return []
 
-  const { postedAt, uploader } = getMeta()
+  const postedAt = getPostedAt()
   // A password can sit anywhere in the post (often one line for every link),
   // so each build tries its own lines first, then the rest of the post.
   const postPasswords = findPasswords(text.replace(/\u0001\d+\u0002/g, ' '))
@@ -480,7 +410,7 @@ function parseBuilds(
       const warning = mirrors.some((link) => link.hostWarning) ? HOST_WARNING : undefined
       const patchReason = effectivePatch || (small ? 'File under 10 MB' : undefined)
       return {
-        id: `p${postId}-${index}${small ? '-small' : ''}`, postedAt, buildId, version, uploader, patchReason,
+        id: `p${postId}-${index}${small ? '-small' : ''}`, postedAt, buildId, version, patchReason,
         flavor: effectivePatch || (patchReason ? 'Small file' : detectedFlavor),
         sourcePostUrl: `${CSRIN_FORUM}/viewtopic.php?p=${postId}#p${postId}`,
         label: number ? `v${number}` : version || (buildId ? `Build ${buildId}` : 'Unversioned'),
@@ -493,10 +423,10 @@ function parseBuilds(
 }
 
 /**
- * `uploaders: false` skips everything about the people who posted (the
- * uploader badges setting is off) and marks each build `uploaderSkipped`.
+ * Reads nothing about the people who posted (names, ranks, post counts, join
+ * dates): a moderator asked tools to stay well clear of personal information.
  */
-export function parseTopic(html: string, now = Date.now(), { uploaders = true }: { uploaders?: boolean } = {}) {
+export function parseTopic(html: string, now = Date.now()) {
   const dom = loadHtml(html)
   const info = pageInfo(dom)
   const title = dom('a.titles, h2.topic-title a').first()
@@ -528,11 +458,7 @@ export function parseTopic(html: string, now = Date.now(), { uploaders = true }:
         const appId = store?.match(/^https?:\/\/store\.steampowered\.com\/app\/(\d+)\b/i)?.[1]
         if (appId) topic.appId = Number(appId)
       }
-      const found = parseBuilds(dom, body, postId, () => ({
-        postedAt: postDate(dom, container, now),
-        uploader: uploaders ? postAuthor(container, now) : undefined
-      }))
-      builds.push(...(uploaders ? found : found.map((build) => ({ ...build, uploaderSkipped: true }))))
+      builds.push(...parseBuilds(dom, body, postId, () => postDate(dom, container, now)))
     }
   }
   return { ...info, topic, builds, postCount: posts.length, firstPostId, lastPostId, offsets: [...offsets].sort((left, right) => left - right) }

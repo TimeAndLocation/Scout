@@ -95,7 +95,6 @@ function settingsPatch(raw: Partial<Settings>): Partial<Settings> {
   if (typeof raw.region === 'string' && /^[a-z]{2}$/.test(raw.region)) patch.region = raw.region
   if (typeof raw.showAdultContent === 'boolean') patch.showAdultContent = raw.showAdultContent
   if (typeof raw.useMockAvailability === 'boolean') patch.useMockAvailability = raw.useMockAvailability
-  if (typeof raw.uploaderBadges === 'boolean') patch.uploaderBadges = raw.uploaderBadges
   if (typeof raw.torrentClient === 'string' && /^[a-z]{2,20}$/.test(raw.torrentClient)) patch.torrentClient = raw.torrentClient
   if (typeof raw.deleteArchives === 'boolean') patch.deleteArchives = raw.deleteArchives
   if (typeof raw.hideEmulatorNotice === 'boolean') patch.hideEmulatorNotice = raw.hideEmulatorNotice
@@ -113,9 +112,6 @@ const appId = (value: unknown): number => {
   return value
 }
 
-const validMaxPages = (value: unknown): number | undefined =>
-  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined
-
 export function registerIpc(): void {
   handle(IPC.steamBrowse, (_e, query: BrowseQuery, start: number) => steam.browse(query, start))
   handle(IPC.steamDetails, (_e, appId: number) => steam.details(appId))
@@ -129,11 +125,11 @@ export function registerIpc(): void {
   )
   handle(IPC.steamArtColor, (_e, url: string) => artColor(url))
 
-  handle(IPC.availabilityCheckGame, (e, requestId: string, game: { appId: number; name: string; maxPages?: number }) =>
-    availability.checkGame(requestId, { ...game, maxPages: validMaxPages(game?.maxPages) }, e.sender)
+  handle(IPC.availabilityCheckGame, (e, requestId: string, game: { appId: number; name: string }) =>
+    availability.checkGame(requestId, game, e.sender)
   )
-  handle(IPC.availabilityCheckTopic, (e, requestId: string, topic: { url: string; title?: string; appId?: number; maxPages?: number }) =>
-    availability.checkTopic(requestId, { ...topic, maxPages: validMaxPages(topic?.maxPages) }, e.sender)
+  handle(IPC.availabilityCheckTopic, (e, requestId: string, topic: { url: string; title?: string; appId?: number }) =>
+    availability.checkTopic(requestId, topic, e.sender)
   )
   handle(IPC.availabilitySearchForums, (_e, query: string) => availability.searchForums(query))
   handle(IPC.availabilityCancel, (_e, requestId: string) => availability.cancel(requestId))

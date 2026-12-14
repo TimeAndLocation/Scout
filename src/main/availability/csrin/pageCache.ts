@@ -1,21 +1,20 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { BuildUpload } from '@shared/types'
-import { clearUploader } from '../../../shared/availability.ts'
 
 /**
  * Persistent disk cache for immutable historical topic pages on cs.rin.ru.
  *
  * Only stores parsed BuildUpload records and post-ID boundaries (never cookies,
- * session IDs, raw HTML or anything about the people who posted: uploader
- * details are dropped before a page is kept, see `clearUploader`). Page 1 (OP) and the newest RECENT_TAIL_PAGES pages
+ * session IDs, raw HTML or anything about the people who posted; the parser
+ * never reads poster details). Page 1 (OP) and the newest RECENT_TAIL_PAGES pages
  * are always fetched fresh; older full pages are cached and verified against an
  * anchor page's firstPostId before reuse so moderator deletions cannot cause
  * pagination drift.
  */
 
-// Version 3 files held uploader details, so they are deleted rather than read.
-const CACHE_VERSION = 4
+// Older versions carried uploader fields, so those files are deleted rather than read.
+const CACHE_VERSION = 5
 export const HISTORICAL_TTL_MS = 7 * 24 * 60 * 60_000
 export const RECENT_TAIL_PAGES = 20
 const MAX_TOPICS = 40
@@ -70,9 +69,6 @@ export class TopicPageStore {
       }
       for (const [id, record] of Object.entries(parsed.topics)) {
         if (record && record.topicId === id && Number.isSafeInteger(record.step) && record.step > 0 && record.pages) {
-          for (const page of Object.values(record.pages)) {
-            if (Array.isArray(page?.builds)) page.builds = page.builds.map(clearUploader)
-          }
           this.topics.set(id, record)
         }
       }
@@ -129,7 +125,7 @@ export class TopicPageStore {
       this.topics.delete(topicId)
     }
     topic.updatedAt = now
-    topic.pages[String(offset)] = { ...record, builds: record.builds.map(clearUploader) }
+    topic.pages[String(offset)] = record
     this.topics.set(topicId, topic)
     while (this.topics.size > this.maxTopics) {
       const oldest = this.topics.keys().next().value

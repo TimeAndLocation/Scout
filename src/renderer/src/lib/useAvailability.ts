@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { withoutUploaders } from '@shared/availability'
 import type { AuthStatus, AvailabilityResult, AvailabilitySummary } from '@shared/types'
 import { api, errorInfo, newRequestId, type ErrorInfo } from './api'
 
@@ -10,14 +9,11 @@ export type CheckState =
   | { status: 'done'; result: AvailabilityResult }
   | { status: 'failed'; error: ErrorInfo }
 
-/**
- * Results survive navigation for the rest of the session, minus uploader
- * details: those stay only while the page that ran the check is open.
- */
+/** Results survive navigation for the rest of the session. */
 const resultCache = new Map<string, AvailabilityResult>()
 
 function keep(key: string | null, result: AvailabilityResult): void {
-  if (key) resultCache.set(key, withoutUploaders(result))
+  if (key) resultCache.set(key, result)
 }
 
 export function clearAvailabilityCache(): void {

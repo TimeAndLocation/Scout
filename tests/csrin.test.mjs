@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { parseSession, parseSearch, parseTopic, topicUrl, searchTitle, titleScore } from '../src/main/availability/csrin/parser.ts'
+import { parseSession, parseSearch, parseTopic, topicUrl } from '../src/main/availability/csrin/parser.ts'
 
 const fixture = (name) => readFileSync(new URL(`fixtures/csrin/${name}.html`, import.meta.url), 'utf8')
 
@@ -21,8 +21,6 @@ test('search strips tracking and distinguishes no matches from a cooldown', () =
   }])
   assert.equal(parseSearch('<p>No suitable matches were found.</p>').empty, true)
   assert.match(parseSearch('<p class="gen">Please wait 30 seconds before searching.</p>').error, /30 seconds/)
-  assert.equal(searchTitle('Hollow Knight™: Silksong® - Deluxe Edition'), 'Hollow Knight Silksong')
-  assert.ok(titleScore('[Info] Hollow Knight', 'Hollow Knight') > titleScore('Hollow Knight: Silksong', 'Hollow Knight'))
   assert.equal(topicUrl('https://example.invalid/forum/viewtopic.php?t=42'), undefined)
   assert.equal(topicUrl('http://www.cs.rin.ru/forum/viewtopic.php?p=42#p42'), 'https://cs.rin.ru/forum/viewtopic.php?p=42')
 })

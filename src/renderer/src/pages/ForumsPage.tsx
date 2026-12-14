@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, ChevronRight, ExternalLink, History, Link2, LogIn, Search, SearchX, X } from 'lucide-react'
-import { DEFAULT_SCAN_DEPTH, type ForumTopic, type ScanDepth } from '@shared/types'
+import type { ForumTopic } from '@shared/types'
 import { api, errorInfo } from '@renderer/lib/api'
 import { formatCompact, formatDay, formatNumber, formatRelative } from '@renderer/lib/format'
 import { useAuthActions, useAvailabilityCheck } from '@renderer/lib/useAvailability'
 import { useLibrary } from '@renderer/lib/library'
 import { useSetCrumb } from '@renderer/lib/crumb'
-import { AvailabilityPanel, CheckAvailabilityButton, scanDepthToMaxPages } from '@renderer/components/AvailabilityPanel'
+import { AvailabilityPanel, CheckAvailabilityButton } from '@renderer/components/AvailabilityPanel'
 import { Spinner, StatePanel } from '@renderer/components/ui'
 
 const RECENT_KEY = 'forums.recent'
@@ -41,10 +41,8 @@ function topicFromUrl(url: string): ForumTopic {
 
 function TopicDetail({ topic }: { topic: ForumTopic }): ReactNode {
   const check = useAvailabilityCheck(`topic:${topic.url}`)
-  const [scanDepth, setScanDepth] = useState<ScanDepth>(DEFAULT_SCAN_DEPTH)
-  const run = (depth: ScanDepth = scanDepth): void => {
-    setScanDepth(depth)
-    void check.run((id) => api.availability.checkTopic(id, { url: topic.url, title: topic.title, appId: topic.appId, maxPages: scanDepthToMaxPages(depth) }))
+  const run = (): void => {
+    void check.run((id) => api.availability.checkTopic(id, { url: topic.url, title: topic.title, appId: topic.appId }))
   }
   const running = check.state.status === 'running'
 
@@ -64,7 +62,6 @@ function TopicDetail({ topic }: { topic: ForumTopic }): ReactNode {
           <CheckAvailabilityButton
             label={check.state.status === 'done' ? 'Check again' : 'Check this topic'}
             running={running}
-            depth={scanDepth}
             onCheck={run}
           />
           <button className="btn outline" onClick={() => void api.openExternal(topic.url)}>

@@ -69,12 +69,6 @@ export interface Settings {
    * hitting cs.rin.ru.
    */
   useMockAvailability: boolean
-  /**
-   * Read each poster's rank, post count and join date during a check to rate
-   * uploads. Off by default: cs.rin.ru rule 3.8 says collecting information
-   * about its users must be strictly opt-in.
-   */
-  uploaderBadges: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -97,8 +91,7 @@ export const DEFAULT_SETTINGS: Settings = {
   startPage: 'store',
   region: 'us',
   showAdultContent: false,
-  useMockAvailability: false,
-  uploaderBadges: false
+  useMockAvailability: false
 }
 
 // ---------------------------------------------------------------------------
@@ -517,19 +510,6 @@ export interface BuildMatch {
   branch?: string
 }
 
-export interface UploaderProfile {
-  name: string
-  profileUrl?: string
-  rank?: string
-  posts?: number
-  joinedAt?: string
-}
-
-export interface Uploader extends UploaderProfile {
-  trust: 'trusted' | 'established' | 'new' | 'unknown' | 'flagged'
-  reasons: string[]
-}
-
 export interface BuildUpload {
   id: string
   /** Display label, e.g. "v1.4.2 (Build 18234411)" or the post's heading. */
@@ -539,15 +519,6 @@ export interface BuildUpload {
   buildId?: string
   /** ISO date of the last edit, falling back to the post date. */
   postedAt?: string
-  /**
-   * Read from the post during a check and never stored. Cached pages and
-   * results kept after leaving a page drop it and set `uploaderCleared`.
-   */
-  uploader?: Uploader
-  /** The uploader details were dropped; check again to see them. */
-  uploaderCleared?: boolean
-  /** Uploader badges are off in Settings, so nothing about the poster was read. */
-  uploaderSkipped?: boolean
   patchReason?: string
   /** e.g. "Clean Steam files", "Goldberg emu", "Repack" */
   flavor?: string
@@ -565,11 +536,6 @@ export interface BuildCandidate extends BuildUpload {
 }
 
 export type AvailabilityStatus = 'found' | 'not-found' | 'login-required' | 'error'
-
-/** Page-depth choices for cs.rin.ru topic scans: newest N pages, or every page. */
-export type ScanDepth = 25 | 50 | 100 | 'all'
-
-export const DEFAULT_SCAN_DEPTH: ScanDepth = 25
 
 export interface AvailabilityResult {
   status: AvailabilityStatus

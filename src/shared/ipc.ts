@@ -139,8 +139,8 @@ export interface AppApi {
     artColor(url: string): Promise<ArtColor | null>
   }
   availability: {
-    checkGame(requestId: string, game: { appId: number; name: string; maxPages?: number }): Promise<AvailabilityResult>
-    checkTopic(requestId: string, topic: { url: string; title?: string; appId?: number; maxPages?: number }): Promise<AvailabilityResult>
+    checkGame(requestId: string, game: { appId: number; name: string }): Promise<AvailabilityResult>
+    checkTopic(requestId: string, topic: { url: string; title?: string; appId?: number }): Promise<AvailabilityResult>
     searchForums(query: string): Promise<ForumTopic[]>
     cancel(requestId: string): Promise<void>
     /** Subscribe to progress events. Returns an unsubscribe function. */
