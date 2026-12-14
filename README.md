@@ -1,6 +1,6 @@
 # Scout
 
-**Browse Steam's catalog, check build availability on cs.rin.ru, download and extract releases, and manage your local library—all from one desktop app.**
+**Browse Steam's catalog, check build availability on cs.rin.ru, download and extract releases, and manage your local library—all (optional) from one desktop app.**
 
 [![Pre-release v0.9.0](https://img.shields.io/badge/release-v0.9.0--pre-f59e0b?style=flat-square)](https://github.com/TimeAndLocation/Scout/releases)
 [![Platform: Windows](https://img.shields.io/badge/platform-Windows%20x64-0ea5e9?style=flat-square)](https://github.com/TimeAndLocation/Scout/releases)
@@ -15,9 +15,9 @@
 
 ## Why Scout?
 
-Finding out whether a Steam game has an up-to-date build on `cs.rin.ru` usually means juggling browser tabs, digging through 30-page forum threads, cross-referencing SteamDB build IDs, chasing redirects across file hosts, manually unpacking multi-part archives, and wiring up a launcher afterward.
+Finding a Steam game on `cs.rin.ru` usually means digging through a forum topic and finding what you can. It's not hard, but it's just enough to be annoying.
 
-Scout brings the whole loop into a fast, quiet desktop client with no API keys required.
+Scout automates the process for you, allowing you to go to any particular steam game and check for its availability in Scout. The app will let you know what is available and, if supported (which it usually is), allow you to directly download from one of the links without having to do it manually.
 
 ## Highlights
 
