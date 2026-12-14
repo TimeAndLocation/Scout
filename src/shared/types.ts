@@ -16,6 +16,8 @@ export interface Settings {
   torrentClient: TorrentClientChoice
   /** Apply gbe_fork to "Clean Steam files" downloads. Only true while gbe_fork is installed. */
   autoEmulator: boolean
+  /** True once the user ticks "Don't show this again" on the startup emulator notice. */
+  hideEmulatorNotice: boolean
   /** Delete downloaded archives once they extracted successfully. */
   deleteArchives: boolean
   theme: ThemePreference
@@ -37,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   downloadFolder: '',
   torrentClient: 'ask',
   autoEmulator: false,
+  hideEmulatorNotice: false,
   deleteArchives: true,
   theme: 'dark',
   region: 'us',

@@ -20,6 +20,7 @@ import { isUnfinished, useDownloads } from '@renderer/lib/downloads'
 import { useCrumb } from '@renderer/lib/crumb'
 import { useBrowserState } from '@renderer/lib/browser'
 import { useLibrary } from '@renderer/lib/library'
+import { EmulatorNotice } from './EmulatorNotice'
 
 const scrollPositions = new Map<string, number>()
 
@@ -268,6 +269,8 @@ export function AppShell(): ReactNode {
       <main className="content" ref={contentRef} id="content">
         <Outlet />
       </main>
+
+      <EmulatorNotice />
     </>
   )
 }

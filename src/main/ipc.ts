@@ -84,6 +84,7 @@ function settingsPatch(raw: Partial<Settings>): Partial<Settings> {
   if (typeof raw.useMockAvailability === 'boolean') patch.useMockAvailability = raw.useMockAvailability
   if (typeof raw.torrentClient === 'string' && /^[a-z]{2,20}$/.test(raw.torrentClient)) patch.torrentClient = raw.torrentClient
   if (typeof raw.deleteArchives === 'boolean') patch.deleteArchives = raw.deleteArchives
+  if (typeof raw.hideEmulatorNotice === 'boolean') patch.hideEmulatorNotice = raw.hideEmulatorNotice
   if (raw.autoEmulator === false) patch.autoEmulator = false
   return patch
 }

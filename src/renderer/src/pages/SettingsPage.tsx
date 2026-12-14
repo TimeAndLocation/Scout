@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocation } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, Monitor, Moon, Sun } from 'lucide-react'
 import type { ThemePreference } from '@shared/types'
@@ -12,6 +13,7 @@ import { useSettings } from '@renderer/lib/settings'
 import { clearAvailabilityCache, useAuthActions, useAuthStatus } from '@renderer/lib/useAvailability'
 import { Select } from '@renderer/components/Select'
 import { Segmented, Spinner, Switch } from '@renderer/components/ui'
+import { FOCUS_EMULATOR } from '@renderer/components/EmulatorNotice'
 
 const REGIONS: Array<[string, string]> = [
   ['us', 'United States'],
@@ -203,6 +205,19 @@ function EmulatorSetting(): ReactNode {
   const installed = status.data?.installed
   const damaged = status.data?.damaged
   const release = latest.data
+  const rowRef = useRef<HTMLDivElement>(null)
+  const location = useLocation()
+
+  // The startup notice links here. Wait a frame so the shell's scroll reset runs first.
+  useEffect(() => {
+    if ((location.state as typeof FOCUS_EMULATOR | null)?.focus !== FOCUS_EMULATOR.focus) return
+    const frame = requestAnimationFrame(() => {
+      const row = rowRef.current
+      row?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      row?.querySelector<HTMLElement>('[role="switch"]')?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [location.key, location.state])
 
   async function refresh(): Promise<void> {
     await qc.invalidateQueries({ queryKey: ['emulator-status'] })
@@ -250,7 +265,7 @@ function EmulatorSetting(): ReactNode {
   const upToDate = mode === 'update' && release && installed && release.version === installed.version
 
   return (
-    <div className="setting has-extra">
+    <div className="setting has-extra" ref={rowRef}>
       <div className="label">
         <strong>Apply Goldberg emulator to Clean Steam files</strong>
         <p>

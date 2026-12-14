@@ -5029,6 +5029,29 @@ input[type='search']::-webkit-search-cancel-button {
   accent-color: var(--accent);
 }
 
+.notice-text {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.notice-text + .notice-text {
+  margin-top: 10px;
+}
+
+.notice-text strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.dialog-foot .check-line {
+  align-items: center;
+}
+
+.dialog-foot .check-line input {
+  margin-top: 0;
+}
+
 .check-line small {
   display: block;
   margin-top: 2px;
