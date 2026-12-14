@@ -42,7 +42,6 @@ Scout includes modular resolvers in `src/main/downloads/hosts/` (with pure page/
 | --- | --- | --- | --- |
 | **pixeldrain** | `/u/<id>`, `/l/<id>` | Fetches metadata and SHA-256 from pixeldrain's API, then downloads bytes through the `cdn.pixeldrain.eu.cc` mirror (see [Encrypted DNS](#encrypted-dns-and-the-pixeldrain-mirror)). | Exact size & SHA-256 |
 | **gofile** | `/d/<code>` | Loads the folder page in a hidden sandboxed window to obtain a guest session and fresh `X-Website-Token`, then calls `api.gofile.io/contents/<code>`. | MD5 (when published) |
-| **multiup** | `/<hash>`, `/download/<hash>/…`, `/project/<hash>` | Fetches mirror lists via CSRF-protected requests and tries supported mirrors in preference order (`pixeldrain → origrid → gofile → vikingfile → mocha`). Projects expand into multi-part sets. | Chosen mirror's checks |
 | **filecrypt** | `/Container/<id>.html` | Passes initial checks silently, then shows the window so **you** can solve filecrypt's CAPTCHA (Scout never automates CAPTCHAs). Resolves up to 3 supported mirrors per file. | Chosen mirror's checks |
 | **privatebin** | `/?<16-hex>#<key>` (e.g. `rinuploads.org`) | Decrypts the client-side paste in a hidden window, extracts mirror links and any listed archive password, and resolves preferred mirrors with fallbacks. | Chosen mirror's checks |
 | **vikingfile** | `/f/<id>` | Runs the page check in a hidden window (showing the window if a click is required) and captures the presigned download redirect. | None |

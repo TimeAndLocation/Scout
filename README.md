@@ -28,14 +28,15 @@ Scout automates the process for you, allowing you to go to any particular steam 
 Browse Steam's catalog by search, tags, sort order, and region without storefront clutter. Every game page displays its banner, description, screenshots, system requirements, and review score; clicking the score opens a slide-over **Reviews** drawer with sentiment and sort filters.
 
 ### Live Availability & Version Matching
-Press **Check availability** on any game page (or search manually in **Forum search**) to scan the game's `cs.rin.ru` thread across pages. Scout groups multi-mirror posts by release, scores uploader history (only for the check you are viewing; uploader details are never cached or stored), separates patches/fixes from full builds, and cross-checks every build against Steam's live public build ID and patch notes so you can tell at a glance what is **Latest** and what is outdated.
+Press **Check availability** on any game page (or search manually in **Forum search**) to scan the game's `cs.rin.ru` thread across pages. Scout groups multi-mirror posts by release, can rate uploader history if you turn on **Uploader badges** (off by default; uploader details are never cached or stored), separates patches/fixes from full builds, and cross-checks every build against Steam's live public build ID and patch notes so you can tell at a glance what is **Latest** and what is outdated.
 
 ![Game page with cs.rin.ru availability table](docs/screenshots/game-availability.png)
 
 ### Built-in Downloader, Host Resolvers & In-App Browser
 Scout downloads direct links and multi-part archive sets natively with **pause, resume across restarts, automatic retries, checksum verification, and safe archive extraction** (including automatic password detection from forum posts).
 
-- **8 built-in host resolvers:** `pixeldrain` (via ECH-protected mirror with SHA-256 checks), `gofile`, `multiup`, `filecrypt`, `privatebin`, `vikingfile`, `mocha`, and `origrid`.
+- **7 built-in host resolvers:** `pixeldrain` (via ECH-protected mirror with SHA-256 checks), `gofile`, `filecrypt`, `privatebin`, `vikingfile`, `mocha`, and `origrid`.
+- **Forum-banned sites are skipped:** links to sites `cs.rin.ru` bans linking to (rule 4.11), and ones it has announced it will ban, never show up in Scout.
 - **Sandboxed in-app Browser:** Unsupported hosts (such as 1fichier, MEGA, or DataNodes) open inside Scout's isolated browser view with built-in ad/popup filtering, copyable post passwords, and automatic download hand-off back into the extraction pipeline.
 - **Torrent hand-off:** `.torrent` files and `magnet:` links pass cleanly to qBittorrent, Transmission, Deluge, BitTorrent, µTorrent, or your system default.
 
@@ -102,7 +103,7 @@ If Electron reports a missing binary on first launch, run `node node_modules/ele
 
 | Guide | What it covers |
 | --- | --- |
-| [**Availability & Forum Checker**](docs/AVAILABILITY.md) | `cs.rin.ru` session handling, adaptive rate scheduler, build grouping, uploader reputation heuristics, Steam version matching, and debugging |
+| [**Availability & Forum Checker**](docs/AVAILABILITY.md) | `cs.rin.ru` session handling, polite request pacing, build grouping, opt-in uploader badges, Steam version matching, and debugging |
 | [**Downloads, Hosts & Emulator**](docs/DOWNLOADS.md) | Resumable transfers, multi-part archives, all 8 file-host resolvers, DNS-over-HTTPS / ECH mirror handling, in-app browser, torrent hand-off, and `gbe_fork` |
 | [**Local Library**](docs/LIBRARY.md) | Library ingestion, executable ranking and Steam launch options, process/playtime tracking, and Steam art/news feeds |
 | [**Security Policy**](SECURITY.md) | Process sandboxing, extraction safety checks, antivirus false-positive notes, and vulnerability reporting |

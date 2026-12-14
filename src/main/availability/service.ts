@@ -1,4 +1,5 @@
 import type { WebContents } from 'electron'
+import { skipUploaders } from '@shared/availability'
 import { AppError, IPC } from '@shared/ipc'
 import type { AvailabilityProgress, AvailabilityResult, ForumTopic, SteamBuildInfo } from '@shared/types'
 import { getSettings } from '../services/settings'
@@ -53,6 +54,9 @@ async function run(
   running.get(requestId)?.abort()
   running.set(requestId, controller)
   const base = { provider: p.id, mock: p.mock, otherTopics: [], builds: [] }
+  // Read once per check. With badges off, builds from sample data or the disk
+  // cache are marked the same way as freshly parsed ones.
+  const uploaderBadges = getSettings().uploaderBadges
 
   // Start Steam build-info lookup in parallel as soon as appId is known.
   let buildInfoAppId: number | undefined
@@ -65,7 +69,7 @@ async function run(
   const formatResult = (result: ProviderResult, info?: SteamBuildInfo): AvailabilityResult => ({
     ...base,
     ...result,
-    builds: annotateBuilds(result.builds, info),
+    builds: annotateBuilds(uploaderBadges ? result.builds : skipUploaders(result.builds), info),
     buildInfo: info,
     checkedAt: Date.now()
   })

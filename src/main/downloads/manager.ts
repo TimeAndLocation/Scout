@@ -156,7 +156,7 @@ function postPasswords(request: DownloadRequest, linkNotes: Array<string | undef
   return all.length ? all : undefined
 }
 
-/** What to try for an entry: the post's passwords (or an older entry's single one), then cs.rin.ru. */
+/** What to try for an entry: the post's passwords (or an older entry's single one), then cs.rin.ru and csrin.org. */
 function entryPasswords(entry: DownloadEntry): string[] {
   return passwordsToTry(entry.postPasswords ?? entry.postPassword)
 }
@@ -351,7 +351,7 @@ async function resolvePart(entry: DownloadEntry, index: number, signal: AbortSig
   return 'file'
 }
 
-/** "pixeldrain" from "multiup, pixeldrain mirror". */
+/** "pixeldrain" from "filecrypt, pixeldrain mirror". */
 const publisher = (via: string): string => via.split(', ').pop()!.split(' ')[0]
 
 /**

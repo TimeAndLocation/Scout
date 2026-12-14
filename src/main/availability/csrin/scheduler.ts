@@ -5,9 +5,11 @@ import type { BuildUpload } from '@shared/types'
  * Kept free of Electron imports so unit tests can exercise every branch directly.
  *
  * cs.rin.ru uses nginx `limit_req` (~30 request fast burst, then 1 req / 2000 ms).
- * The scheduler bursts concurrently while responses stay fast and within the
- * estimated burst budget, then tapers to 2 pipelined in-flight requests so every
- * server slot is used without queuing past request timeouts.
+ * The forum is donation-funded, so Scout stays well inside that budget instead
+ * of riding it: a short burst of a few concurrent requests while responses stay
+ * fast and a third of the burst budget is unused, then one request at a time
+ * with at least `minIntervalMs` between starts (the server's sustained rate),
+ * so nginx never has to queue or reject Scout's requests.
  */
 
 export interface SchedulerOptions {
@@ -18,6 +20,8 @@ export interface SchedulerOptions {
   slowRttMs?: number
   fastRttMs?: number
   backoffMs?: number
+  /** Least time between request starts once shaped. */
+  minIntervalMs?: number
   now?: () => number
 }
 
@@ -40,6 +44,7 @@ export class AdaptiveScheduler {
   private readonly slowRttMs: number
   private readonly fastRttMs: number
   private readonly backoffMs: number
+  private readonly minIntervalMs: number
   private readonly now: () => number
 
   private active = 0
@@ -48,17 +53,19 @@ export class AdaptiveScheduler {
   private shaped = false
   private fastStreak = 0
   private backoffUntil = 0
+  private lastStart = Number.NEGATIVE_INFINITY
   private backoffTimer: ReturnType<typeof setTimeout> | null = null
   private queue: QueuedTask[] = []
 
   constructor(opts: SchedulerOptions = {}) {
-    this.burstConcurrency = opts.burstConcurrency ?? 8
-    this.shapedConcurrency = opts.shapedConcurrency ?? 2
+    this.burstConcurrency = opts.burstConcurrency ?? 3
+    this.shapedConcurrency = opts.shapedConcurrency ?? 1
     this.drainRatePerMs = opts.drainRatePerMs ?? 0.5 / 1000
-    this.burstSoftLimit = opts.burstSoftLimit ?? 24
+    this.burstSoftLimit = opts.burstSoftLimit ?? 10
     this.slowRttMs = opts.slowRttMs ?? 950
     this.fastRttMs = opts.fastRttMs ?? 600
-    this.backoffMs = opts.backoffMs ?? 2500
+    this.backoffMs = opts.backoffMs ?? 10_000
+    this.minIntervalMs = opts.minIntervalMs ?? 2000
     this.now = opts.now ?? (() => Date.now())
     this.lastUpdate = this.now()
   }
@@ -123,12 +130,20 @@ export class AdaptiveScheduler {
         return
       }
       if (this.active >= this.currentLimit()) return
+      if (this.isShaped()) {
+        const wait = this.lastStart + this.minIntervalMs - t
+        if (wait > 0) {
+          this.schedulePump(wait)
+          return
+        }
+      }
       const next = this.queue.shift()!
       if (next.signal && next.onAbort) next.signal.removeEventListener('abort', next.onAbort)
       if (next.signal?.aborted) continue
       this.active++
       this.decay(t)
       this.excess += 1
+      this.lastStart = t
       next.start()
     }
   }
@@ -172,6 +187,7 @@ export class AdaptiveScheduler {
     this.shaped = false
     this.fastStreak = 0
     this.backoffUntil = 0
+    this.lastStart = Number.NEGATIVE_INFINITY
     this.lastUpdate = this.now()
     if (this.backoffTimer) {
       clearTimeout(this.backoffTimer)

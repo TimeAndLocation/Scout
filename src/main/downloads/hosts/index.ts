@@ -2,7 +2,6 @@ import { HOST_NAMES, supportedHost, type HostId } from '@shared/hosts'
 import { filecrypt } from './filecrypt'
 import { gofile } from './gofile'
 import { mocha } from './mocha'
-import { multiup } from './multiup'
 import { origrid } from './origrid'
 import { pixeldrain } from './pixeldrain'
 import { privatebin } from './privatebin'
@@ -11,9 +10,9 @@ import { vikingfile } from './vikingfile'
 
 // The resolver registry. One module per host, all with the same interface.
 // resolveSource() turns one download part into one file, following nested
-// links (a multiup mirror, a filecrypt row) and trying alternatives in order.
+// links (a filecrypt row, a privatebin paste) and trying alternatives in order.
 
-const RESOLVERS: Record<HostId, HostResolver> = { pixeldrain, gofile, multiup, filecrypt, privatebin, vikingfile, mocha, origrid }
+const RESOLVERS: Record<HostId, HostResolver> = { pixeldrain, gofile, filecrypt, privatebin, vikingfile, mocha, origrid }
 
 export { ResolveError } from './types'
 export type { ResolvedFile, LinkedFile } from './types'

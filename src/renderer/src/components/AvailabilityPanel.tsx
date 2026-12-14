@@ -27,6 +27,7 @@ import { formatDate, formatRelative, hostOf } from '@renderer/lib/format'
 import { useAuthActions, type CheckState } from '@renderer/lib/useAvailability'
 import { useDismiss } from '@renderer/lib/useDismiss'
 import { Spinner, StatePanel } from './ui'
+import { Dialog } from './Dialog'
 
 const MATCH: Record<BuildMatchStatus, { label: string; tone: string }> = {
   latest: { label: 'Latest', tone: 'success' },
@@ -79,6 +80,7 @@ const TRUST: Record<Uploader['trust'], { label: string; tone: string }> = {
 }
 
 const CLEARED_NOTE = 'Scout does not keep uploader details after a check. Check again to see them.'
+const SKIPPED_NOTE = 'Uploader badges are off, so links need a look before opening. You can turn them on in Settings.'
 
 function TrustBadge({ upload }: { upload: BuildUpload }): ReactNode {
   const { uploader } = upload
@@ -92,7 +94,7 @@ function UploadInfo({ upload, showPasswords = false }: { upload: BuildUpload; sh
   return (
     <div className="upload-info">
       <div className="upload-meta">
-        <strong>{uploader?.name ?? (upload.uploaderCleared ? 'Uploader' : 'Unknown uploader')}</strong>
+        <strong>{uploader?.name ?? (upload.uploaderSkipped ? 'Upload' : upload.uploaderCleared ? 'Uploader' : 'Unknown uploader')}</strong>
         <TrustBadge upload={upload} />
         {postedAt && <time>{formatDate(postedAt)}</time>}
       </div>
@@ -278,7 +280,8 @@ function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: bool
   const uploads = build.uploads ?? [build]
   const preferred = uploads[0]
   // Without a fresh uploader check, links need a look before opening.
-  const index = preferred.uploader?.trust !== 'flagged' && !preferred.uploaderCleared ? mainLink(preferred.links) : -1
+  const checked = preferred.uploader?.trust !== 'flagged' && !preferred.uploaderCleared && !preferred.uploaderSkipped
+  const index = checked ? mainLink(preferred.links) : -1
   const direct = index >= 0 ? preferred.links[index] : undefined
   const action = direct && linkAction(direct)
   const existing = direct && action !== 'torrent' ? inDownloads(direct) : undefined
@@ -319,7 +322,8 @@ function DownloadMenu({ build, primary }: { build: BuildCandidate; primary: bool
         className={`${cls} download-btn`}
         disabled={busy}
         onClick={() => void main()}
-        title={direct ? [label(preferred, index), build.uploader?.name, direct.label, direct.note].filter(Boolean).join(', ') : 'Review warnings before opening a link'}
+        title={direct ? [label(preferred, index), build.uploader?.name, direct.label, direct.note].filter(Boolean).join(', ') :
+          preferred.uploaderSkipped ? 'Uploader badges are off. Look over the links before opening one.' : 'Review warnings before opening a link'}
       >
         {mainIcon}
         {mainLabel}
@@ -419,6 +423,7 @@ function BuildTable({ builds, compared }: { builds: BuildCandidate[]; compared: 
   const patches = builds.filter((build) => build.patchReason)
   const older = releases.slice(VISIBLE_VERSIONS)
   const anyUploader = builds.some((build) => !!(build.uploader || build.uploaderCleared))
+  const skipped = builds.length > 0 && builds.every((build) => build.uploaderSkipped)
   const rows = (items: BuildCandidate[]) => (
     <ul className="build-list">
       {items.map((build) => <BuildRow key={build.id} build={build} compared={compared && !!(build.version || build.buildId)} primary={build === releases[0]} />)}
@@ -435,6 +440,12 @@ function BuildTable({ builds, compared }: { builds: BuildCandidate[]; compared: 
   }
   return (
     <div className={`build-table${anyUploader ? '' : ' no-trust'}`}>
+      {skipped && (
+        <p className="avail-note">
+          {SKIPPED_NOTE}
+          <Link to="/settings">Open Settings</Link>
+        </p>
+      )}
       <div className="build-line build-header" aria-hidden>
         <span />
         <span>Version</span>
@@ -488,8 +499,15 @@ export function CheckAvailabilityButton({
   onCheck
 }: CheckAvailabilityButtonProps): ReactNode {
   const [open, setOpen] = useState(false)
+  const [confirmFull, setConfirmFull] = useState(false)
   const close = useCallback(() => setOpen(false), [])
   const ref = useDismiss(open, close)
+  // A full scan can read hundreds of pages from a donation-funded forum, so it asks first.
+  const start = (next: ScanDepth): void => {
+    setOpen(false)
+    if (next === 'all') setConfirmFull(true)
+    else onCheck(next)
+  }
   const current = SCAN_DEPTH_OPTIONS.find((option) => option.value === depth) ?? SCAN_DEPTH_OPTIONS[0]
   const cls = `btn${quiet ? ' quiet' : ' primary'}${size === 'lg' ? ' lg' : ''}`
   const isDisabled = !!(disabled || running)
@@ -501,10 +519,7 @@ export function CheckAvailabilityButton({
         className={`${cls} check-btn`}
         disabled={isDisabled}
         title={current.label}
-        onClick={() => {
-          setOpen(false)
-          onCheck(depth)
-        }}
+        onClick={() => start(depth)}
       >
         <PackageSearch size={size === 'lg' ? 17 : 16} />
         {running ? runningLabel : label}
@@ -532,10 +547,7 @@ export function CheckAvailabilityButton({
                 role="menuitemradio"
                 aria-checked={selected}
                 className={`check-menu-item${selected ? ' selected' : ''}`}
-                onClick={() => {
-                  setOpen(false)
-                  onCheck(option.value)
-                }}
+                onClick={() => start(option.value)}
               >
                 <span>{option.label}</span>
                 {selected && <Check size={14} />}
@@ -543,6 +555,36 @@ export function CheckAvailabilityButton({
             )
           })}
         </div>
+      )}
+      {confirmFull && (
+        <Dialog
+          title="Scan every page?"
+          sub="Big topics can have hundreds of pages."
+          onClose={() => setConfirmFull(false)}
+          footer={
+            <>
+              <span className="spacer" />
+              <button className="btn" onClick={() => setConfirmFull(false)}>
+                Cancel
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => {
+                  setConfirmFull(false)
+                  onCheck('all')
+                }}
+              >
+                Scan every page
+              </button>
+            </>
+          }
+        >
+          <p>
+            Scout reads cs.rin.ru slowly, about one page every two seconds after the first few, so the forum is not
+            overloaded. A full scan of a large topic can take several minutes. The newest pages usually have the
+            current builds.
+          </p>
+        </Dialog>
       )}
     </div>
   )

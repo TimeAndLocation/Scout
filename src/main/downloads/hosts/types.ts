@@ -16,7 +16,7 @@ export interface ResolvedFile {
   via: string
 }
 
-/** Another host link to resolve when its turn comes, e.g. one file of a multiup project or a multiup mirror. */
+/** Another host link to resolve when its turn comes, e.g. one mirror from a filecrypt container or a privatebin paste. */
 export interface LinkedFile {
   kind: 'link'
   url: string
@@ -37,7 +37,7 @@ export interface ResolveContext {
   signal: AbortSignal
   /** Shows a short stage on the Downloads page, e.g. "Waiting for vikingfile". */
   report(stage: string): void
-  /** Post password first, then cs.rin.ru. */
+  /** Post password first, then cs.rin.ru and csrin.org. */
   passwords: string[]
 }
 

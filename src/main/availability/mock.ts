@@ -41,7 +41,7 @@ function slug(s: string): string {
 function links(name: string, seed: number): DownloadLink[] {
   const s = slug(name)
   const all: DownloadLink[] = [
-    { label: 'Multi-up mirror', url: `https://example.com/multiup/${s}`, host: 'multiup.io', kind: 'filehost', size: `${(seed % 60) + 4}.2 GB` },
+    { label: 'Gofile mirror', url: `https://example.com/gofile/${s}`, host: 'gofile.io', kind: 'filehost', size: `${(seed % 60) + 4}.2 GB` },
     { label: 'example.com', url: `https://example.com/files/${s}.7z`, host: 'example.com', kind: 'direct', size: `${(seed % 60) + 4}.1 GB` },
     { label: 'Torrent', url: `https://example.com/torrent/${s}.torrent`, host: 'cs.rin.ru', kind: 'torrent', size: `${(seed % 60) + 4}.2 GB` },
     { label: 'Pixeldrain', url: `https://example.com/pixeldrain/${s}`, host: 'pixeldrain.com', kind: 'filehost', note: '3 parts' },

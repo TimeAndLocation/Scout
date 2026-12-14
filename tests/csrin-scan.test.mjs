@@ -64,6 +64,7 @@ test('AdaptiveScheduler bursts concurrently, drops to shaped concurrency on slow
     fastRttMs: 500,
     drainRatePerMs: 0.5 / 1000,
     backoffMs: 50,
+    minIntervalMs: 0,
     now: () => clock
   })
 
@@ -119,6 +120,25 @@ test('AdaptiveScheduler bursts concurrently, drops to shaped concurrency on slow
   assert.equal(scheduler.currentLimit(), 0)
   clock += 60
   assert.equal(scheduler.currentLimit(), 2)
+})
+
+test('AdaptiveScheduler defaults stay well inside the forum burst and space requests once shaped', async () => {
+  const fresh = new AdaptiveScheduler()
+  assert.ok(fresh.currentLimit() <= 3, 'small opening burst')
+  fresh.record({ fetchMs: 5000 })
+  assert.equal(fresh.currentLimit(), 1, 'one request at a time once shaped')
+
+  const scheduler = new AdaptiveScheduler({ burstConcurrency: 3, shapedConcurrency: 1, burstSoftLimit: 2, minIntervalMs: 40 })
+  const starts = []
+  await Promise.all(Array.from({ length: 5 }, () =>
+    scheduler.run(undefined, async () => {
+      starts.push(performance.now())
+      return { value: true, outcome: { fetchMs: 10 } }
+    })
+  ))
+  assert.equal(starts.length, 5)
+  // The first two fit the burst budget; every start after that waits the minimum interval.
+  for (let i = 3; i < starts.length; i++) assert.ok(starts[i] - starts[i - 1] >= 35, `gap ${i} was ${starts[i] - starts[i - 1]}ms`)
 })
 
 test('TopicPageStore never keeps uploader details in memory or on disk', () => {
@@ -214,4 +234,23 @@ test('parseTopic reports firstPostId and lastPostId for shift detection', () => 
   assert.equal(parsed.postCount, 2)
   assert.equal(parsed.firstPostId, '3373581')
   assert.equal(parsed.lastPostId, '3373864')
+})
+
+test('parseTopic reads nothing about posters when uploader badges are off', async () => {
+  const { skipUploaders } = await import('../src/shared/availability.ts')
+  const html = readFileSync(new URL('fixtures/csrin/uploaders.html', import.meta.url), 'utf8')
+  const on = parseTopic(html, Date.UTC(2026, 11, 3, 1))
+  assert.ok(on.builds.some((build) => build.uploader), 'fixture has uploader details')
+  const off = parseTopic(html, Date.UTC(2026, 11, 3, 1), { uploaders: false })
+  assert.equal(off.builds.length, on.builds.length)
+  for (const build of off.builds) {
+    assert.equal(build.uploader, undefined)
+    assert.equal(build.uploaderSkipped, true)
+  }
+  // Builds from sample data or the disk cache get the same treatment.
+  const skipped = skipUploaders([{ ...on.builds[0], uploaderCleared: true, uploads: [on.builds[0]] }])
+  assert.equal(skipped[0].uploader, undefined)
+  assert.equal(skipped[0].uploaderCleared, undefined)
+  assert.equal(skipped[0].uploaderSkipped, true)
+  assert.equal(skipped[0].uploads[0].uploader, undefined)
 })

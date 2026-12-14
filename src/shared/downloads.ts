@@ -178,11 +178,11 @@ export function archiveFiles(names: string[]): string[] {
   return names.filter((name) => isArchiveName(name) || /\.part\d+\.rar$/i.test(name) || /\.(?:7z|zip|rar)\.\d{3}$/i.test(name) || /\.\d{3}$/.test(name))
 }
 
-/** The forum's usual archive password. Always tried, after any password the post names. */
-export const DEFAULT_PASSWORD = 'cs.rin.ru'
+/** The forum's default archive passwords (rules 4.10 and 6). Always tried, after any password the post names. */
+export const DEFAULT_PASSWORDS = ['cs.rin.ru', 'csrin.org']
 
-/** Passwords the post names, in order, then cs.rin.ru. */
+/** Passwords the post names, in order, then cs.rin.ru and csrin.org. */
 export function passwordsToTry(postPasswords: string | string[] | undefined): string[] {
   const named = Array.isArray(postPasswords) ? postPasswords : [postPasswords]
-  return [...new Set([...named, DEFAULT_PASSWORD].filter((value): value is string => !!value))]
+  return [...new Set([...named, ...DEFAULT_PASSWORDS].filter((value): value is string => !!value))]
 }

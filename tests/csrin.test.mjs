@@ -150,3 +150,11 @@ test('privatebin links and arbitrary forum-flagged filehosts are captured', () =
     ['unknownhost.xyz', 'filehost', true]
   ])
 })
+
+test('links to sites the forum bans are never offered', () => {
+  const html = fixture('topic').replace('RAM: 2 GB', `Build ID: 123456<br>
+<a href="https://buzzheavier.com/abc123def">Buzzheavier</a> <a href="https://multiup.io/download/0123456789abcdef0123456789abcdef/Game.rar">MultiUp</a> <a href="https://gofile.io/d/AbC123">Gofile</a>`)
+  const links = parseTopic(html).builds.flatMap((build) => build.links.map((link) => link.host))
+  assert.ok(links.includes('gofile.io'))
+  assert.ok(!links.some((host) => /buzzheavier|multiup/.test(host)), links.join(', '))
+})

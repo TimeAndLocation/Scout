@@ -1,4 +1,4 @@
-import { BrowserWindow, session, shell, type Session } from 'electron'
+import { app, BrowserWindow, session, shell, type Session } from 'electron'
 import { AppError } from '@shared/ipc'
 import type { AuthStatus } from '@shared/types'
 import { BROWSER_UA } from '../../services/http'
@@ -24,10 +24,19 @@ const CHECK_TIMEOUT_MS = 25_000
 
 let configured = false
 
+/**
+ * A normal browser user agent with Scout's name and version on the end, so
+ * forum staff can tell Scout's requests apart and throttle or contact us.
+ * Used for every cs.rin.ru request, including the login and security-check windows.
+ */
+export function csrinUserAgent(): string {
+  return `${BROWSER_UA} Scout/${app.getVersion()}`
+}
+
 export function csrinSession(): Session {
   const ses = session.fromPartition(CSRIN_PARTITION)
   if (!configured) {
-    ses.setUserAgent(BROWSER_UA)
+    ses.setUserAgent(csrinUserAgent())
     configured = true
   }
   return ses

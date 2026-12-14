@@ -2133,6 +2133,23 @@ a.badge:hover {
   font-size: var(--text-xs);
 }
 
+.avail-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.avail-note a {
+  color: var(--accent);
+  font-weight: 550;
+}
+
 .avail-progress {
   display: flex;
   align-items: center;

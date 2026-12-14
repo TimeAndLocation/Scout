@@ -59,7 +59,7 @@ test('archive passwords and which volumes 7-Zip opens', () => {
   assert.deepEqual(findPasswords('No password\nDownload: x'), [])
   assert.deepEqual(findPasswords('You need to pass the check first'), [])
   assert.deepEqual(findPasswords('passwords: none'), [])
-  assert.deepEqual(passwordsToTry(['GHRS', 'other']), ['GHRS', 'other', 'cs.rin.ru'])
+  assert.deepEqual(passwordsToTry(['GHRS', 'other']), ['GHRS', 'other', 'cs.rin.ru', 'csrin.org'])
   assert.deepEqual(volumesToOpen(['G.part1.rar', 'G.part2.rar', 'G.part3.rar']), ['G.part1.rar'])
   assert.deepEqual(volumesToOpen(['G.7z.001', 'G.7z.002']), ['G.7z.001'])
   assert.deepEqual(volumesToOpen(['a.zip', 'b.7z', 'readme.iso']), ['a.zip', 'b.7z'])
@@ -132,15 +132,18 @@ test('archive listings with traversal, links or streams are refused', () => {
 test('archive clean-up covers every part, and passwords keep cs.rin.ru as the fallback', () => {
   assert.deepEqual(archiveFiles(['G.part1.rar', 'G.part2.rar', 'G.7z.001', 'G.7z.002', 'a.zip', 'setup.exe', 'game.iso']),
     ['G.part1.rar', 'G.part2.rar', 'G.7z.001', 'G.7z.002', 'a.zip'])
-  assert.deepEqual(passwordsToTry('s3cret'), ['s3cret', 'cs.rin.ru'])
-  assert.deepEqual(passwordsToTry('cs.rin.ru'), ['cs.rin.ru'])
-  assert.deepEqual(passwordsToTry(undefined), ['cs.rin.ru'])
+  assert.deepEqual(passwordsToTry('s3cret'), ['s3cret', 'cs.rin.ru', 'csrin.org'])
+  assert.deepEqual(passwordsToTry('cs.rin.ru'), ['cs.rin.ru', 'csrin.org'])
+  assert.deepEqual(passwordsToTry('csrin.org'), ['csrin.org', 'cs.rin.ru'])
+  assert.deepEqual(passwordsToTry(undefined), ['cs.rin.ru', 'csrin.org'])
 })
 
 test('in-app browser popup policy keeps file hosts and same-site links while blocking ad popups', () => {
   assert.equal(decidePopupAction('https://1fichier.com/dl/abc', 'https://1fichier.com/?xyz', 'foreground-tab'), 'navigate')
   assert.equal(decidePopupAction('https://dl.example.co.uk/file', 'https://www.example.co.uk/page', 'new-window'), 'navigate')
-  assert.equal(decidePopupAction('https://pixeldrain.com/u/abcd1234', 'https://multiup.io/en/mirror/abc', 'foreground-tab'), 'navigate')
+  assert.equal(decidePopupAction('https://pixeldrain.com/u/abcd1234', 'https://filecrypt.cc/Container/ABCDEF1234.html', 'foreground-tab'), 'navigate')
+  // Banned sites are never treated as known file hosts, so their popups are blocked.
+  assert.equal(decidePopupAction('https://buzzheavier.com/abc123', 'https://filecrypt.cc/Container/ABCDEF1234.html', 'foreground-tab'), 'block')
   assert.equal(decidePopupAction('https://mega.nz/file/xyz#key', 'https://example.invalid/post', 'foreground-tab'), 'navigate')
   assert.equal(decidePopupAction('https://pop.evilads.invalid/offer', 'https://1fichier.com/?xyz', 'background-tab'), 'ignore')
   assert.equal(decidePopupAction('javascript:alert(1)', 'https://1fichier.com/?xyz', 'foreground-tab'), 'ignore')

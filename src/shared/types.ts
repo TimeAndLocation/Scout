@@ -33,6 +33,12 @@ export interface Settings {
    * hitting cs.rin.ru.
    */
   useMockAvailability: boolean
+  /**
+   * Read each poster's rank, post count and join date during a check to rate
+   * uploads. Off by default: cs.rin.ru rule 3.8 says collecting information
+   * about its users must be strictly opt-in.
+   */
+  uploaderBadges: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -44,7 +50,8 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   region: 'us',
   showAdultContent: false,
-  useMockAvailability: false
+  useMockAvailability: false,
+  uploaderBadges: false
 }
 
 // ---------------------------------------------------------------------------
@@ -296,7 +303,7 @@ export interface ResolvedTarget {
   url: string
   /** Fetch with the hosts browser session (cookies and user agent of the page Scout loaded). */
   hostsSession?: boolean
-  /** Short description, e.g. "pixeldrain mirror" or "multiup, gofile mirror". */
+  /** Short description, e.g. "pixeldrain mirror" or "filecrypt, gofile mirror". */
   via: string
   at: number
 }
@@ -305,7 +312,7 @@ export interface ResolvedTarget {
 export interface DownloadSource {
   /** The link to download or resolve. */
   url: string
-  /** Other links for the same file, tried in order when `url` cannot be resolved (multiup mirrors, filecrypt rows). */
+  /** Other links for the same file, tried in order when `url` cannot be resolved (filecrypt rows, privatebin mirrors). */
   alternatives?: string[]
   /** When `url` holds several files (a gofile folder, a pixeldrain list), the one this part is. */
   pick?: string
@@ -325,9 +332,9 @@ export interface DownloadEntry {
   flavor?: string
   /** URL of the link the user picked, so the build table can show it is in Downloads. */
   sourceUrl: string
-  /** Every part, in order. A multiup project or a filecrypt container grows into several parts once resolved. */
+  /** Every part, in order. A filecrypt container grows into several parts once resolved. */
   sources: DownloadSource[]
-  /** Short stage while Scout resolves a file host, e.g. "Resolving multiup mirrors". */
+  /** Short stage while Scout resolves a file host, e.g. "Waiting for vikingfile". */
   stage?: string
   /** What was checked after download, e.g. "SHA-256 matches pixeldrain". */
   verified?: string
@@ -486,6 +493,8 @@ export interface BuildUpload {
   uploader?: Uploader
   /** The uploader details were dropped; check again to see them. */
   uploaderCleared?: boolean
+  /** Uploader badges are off in Settings, so nothing about the poster was read. */
+  uploaderSkipped?: boolean
   patchReason?: string
   /** e.g. "Clean Steam files", "Goldberg emu", "Repack" */
   flavor?: string

@@ -4,13 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
-  domainRank, filecryptContainer, isPixeldrainMirror, gofileCode, hostIdForDomain, mirrorRank, mochaToken, multiupTarget, origridId,
+  domainRank, filecryptContainer, isBannedHost, isPixeldrainMirror, gofileCode, hostIdForDomain, mirrorRank, mochaToken, origridId,
   PIXELDRAIN_MIRROR, pixeldrainTarget, privatebinTarget, supportedHost, vikingfileId
 } from '../src/shared/hosts.ts'
 import { linkAction, mirrorParts } from '../src/shared/downloads.ts'
 import {
-  chooseFilecryptLinks, choosePrivatebinLinks, extractPrivatebinUrls, orderMirrors, parseFilecryptRows, parseGofileResponse, parseMochaShare, parseMultiupCsrf,
-  parseMultiupMirrors, parseMultiupName, parseMultiupProject, parseOrigridPage, parsePixeldrainInfo, parsePixeldrainList,
+  chooseFilecryptLinks, choosePrivatebinLinks, extractPrivatebinUrls, parseFilecryptRows, parseGofileResponse, parseMochaShare, parseOrigridPage, parsePixeldrainInfo, parsePixeldrainList,
   mochaFileUrl, parseSize, parseVikingPage, pixeldrainMirrorUrl, pixeldrainNodeUrl, vikingDownloadLink
 } from '../src/main/downloads/hosts/parse.ts'
 import { verifyFile } from '../src/main/downloads/verify.ts'
@@ -29,10 +28,6 @@ test('host links are recognised by host and path', () => {
 
   assert.equal(gofileCode('https://gofile.io/d/AbC123'), 'AbC123')
   assert.equal(gofileCode('https://gofile.io/'), undefined)
-  assert.deepEqual(multiupTarget('https://multiup.io/0123456789abcdef0123456789abcdef'), { kind: 'file', hash: '0123456789abcdef0123456789abcdef' })
-  assert.deepEqual(multiupTarget('https://multiup.io/en/download/0123456789ABCDEF0123456789abcdef/Game.rar'), { kind: 'file', hash: '0123456789abcdef0123456789abcdef' })
-  assert.deepEqual(multiupTarget('https://multiup.io/project/fedcba9876543210fedcba9876543210'), { kind: 'project', hash: 'fedcba9876543210fedcba9876543210' })
-  assert.equal(multiupTarget('https://multiup.io/en/upload'), undefined)
   assert.equal(filecryptContainer('https://filecrypt.cc/Container/823A26EDE0.html'), '823A26EDE0')
   assert.equal(filecryptContainer('https://filecrypt.cc/Link/abc.html'), undefined)
   assert.deepEqual(privatebinTarget('https://privatebin.rinuploads.org/?b5f9be56b84403a6#3pmxKSpapwe8uTBjqS2zeFrDHMGkoJCDCieXB6KJMz3y'), {
@@ -45,7 +40,8 @@ test('host links are recognised by host and path', () => {
   assert.equal(mochaToken('https://mocha.my/share/AbCdEfGhIjKlMnOpQrStUvWxYz012345'), 'AbCdEfGhIjKlMnOpQrStUvWxYz012345')
   assert.equal(origridId('https://origrid.io/d/AbCd123'), 'AbCd123')
 
-  assert.equal(supportedHost('https://multiup.io/project/fedcba9876543210fedcba9876543210'), 'multiup')
+  // multiup is about to be banned on cs.rin.ru (rule 4.11), so Scout no longer resolves it.
+  assert.equal(supportedHost('https://multiup.io/project/fedcba9876543210fedcba9876543210'), undefined)
   assert.equal(supportedHost('https://1fichier.com/?abcdef'), undefined)
   assert.equal(supportedHost('not a url'), undefined)
 })
@@ -65,8 +61,8 @@ test('mirror preference ranks supported hosts and drops the rest', () => {
   assert.ok(mirrorRank('https://pixeldrain.com/u/AbCd1234') < mirrorRank('https://gofile.io/d/AbC123'))
   assert.ok(mirrorRank('https://gofile.io/d/AbC123') < mirrorRank('https://vikingfile.com/f/AbCdEf1234'))
   assert.equal(mirrorRank('https://1fichier.com/?abc'), Number.POSITIVE_INFINITY)
-  // Filecrypt and multiup are never picked as a mirror of something else.
-  assert.equal(mirrorRank('https://multiup.io/0123456789abcdef0123456789abcdef'), Number.POSITIVE_INFINITY)
+  // Filecrypt is never picked as a mirror of something else.
+  assert.equal(mirrorRank('https://filecrypt.cc/Container/ABCDEF1234.html'), Number.POSITIVE_INFINITY)
   assert.equal(hostIdForDomain('Pixel​drain.com'), 'pixeldrain')
   assert.equal(hostIdForDomain('www.gofile.io'), 'gofile')
   assert.equal(domainRank('rapidgator.net'), Number.POSITIVE_INFINITY)
@@ -120,27 +116,6 @@ test('gofile contents: folders, single files, passwords and errors', () => {
   assert.throws(() => parseGofileResponse({ status: 'ok', data: { type: 'folder', children: {} } }), /no files/)
 })
 
-test('multiup: CSRF token, mirror list, order and file name', () => {
-  assert.equal(parseMultiupCsrf(fixture('multiup-download.html')), 'tok.EXAMPLE.csrf')
-  const html = fixture('multiup-mirrors.html')
-  const mirrors = parseMultiupMirrors(html)
-  assert.deepEqual(mirrors.map((mirror) => mirror.host), ['vikingfile.com', 'gofile.io', '1fichier.com', 'pixeldrain.com'])
-  assert.equal(mirrors[2].url, 'https://1fichier.com/?abcdefghij&af=1')
-  // Working first, then unchecked, then invalid. Unsupported hosts are dropped.
-  assert.deepEqual(orderMirrors(mirrors, mirrorRank).map((mirror) => mirror.host), ['pixeldrain.com', 'gofile.io', 'vikingfile.com'])
-  assert.equal(parseMultiupName(html), 'Example.Game.v1.2-Group.rar')
-  assert.equal(parseMultiupName(fixture('multiup-download.html')), 'Example.Game.v1.2-Group.rar')
-})
-
-test('multiup projects: password form and file list', () => {
-  const locked = parseMultiupProject(fixture('multiup-project-locked.html'))
-  assert.deepEqual(locked, { needsPassword: true, csrf: 'project.EXAMPLE.csrf', files: [] })
-  const open = parseMultiupProject(fixture('multiup-project.html'))
-  assert.equal(open.needsPassword, false)
-  assert.deepEqual(open.files.map((file) => file.name), ['Example Game Setup-2.bin', 'Example Game Setup.exe', 'Example Game Setup-1.bin'])
-  assert.equal(open.files[1].url, 'https://multiup.io/download/00000000000000000000000000000000/Example%20Game%20Setup.exe')
-})
-
 test('filecrypt rows group by file and keep the best supported mirrors', () => {
   const rows = parseFilecryptRows(fixture('filecrypt-container.html'))
   assert.deepEqual(rows.map((row) => [row.host, row.fileName, row.status, row.href.split('/').pop()]), [
@@ -162,12 +137,12 @@ test('filecrypt rows group by file and keep the best supported mirrors', () => {
 
 test('privatebin pastes extract supported mirrors, prefer direct hosts and pair multi-part alternatives', () => {
   const urls = extractPrivatebinUrls(
-    'MultiUp: https://multiup.io/download/0123456789abcdef0123456789abcdef/Game.rar\n1Fichier: https://1fichier.com/?abc',
+    'MultiUp: https://multiup.io/download/0123456789abcdef0123456789abcdef/Game.rar\nGofile: https://gofile.io/d/AbC123\n1Fichier: https://1fichier.com/?abc',
     ['https://pixeldrain.com/u/AbCd1234']
   )
   assert.deepEqual(choosePrivatebinLinks(urls, (link) => supportedHost(link)), [{
     url: 'https://pixeldrain.com/u/AbCd1234',
-    alternatives: ['https://multiup.io/download/0123456789abcdef0123456789abcdef/Game.rar']
+    alternatives: ['https://gofile.io/d/AbC123']
   }])
 
   const multi = choosePrivatebinLinks([
@@ -225,5 +200,14 @@ test('finished files are checked against published size and checksums', async ()
     assert.equal((await verifyFile(path, { sha256: '0'.repeat(64) })).mismatch, 'SHA-256 differs')
   } finally {
     rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+test('sites cs.rin.ru bans linking to are recognised, subdomains included', () => {
+  for (const host of ['multiup.io', 'buzzheavier.com', 'www.bzzhr.to', 'dl.fuckingfast.co', 'ranoz.gg', 'pc-games.eu.org', 'ELAMIGOS-GAMES.COM']) {
+    assert.equal(isBannedHost(host), true, host)
+  }
+  for (const host of ['pixeldrain.com', 'gofile.io', 'cs.rin.ru', 'notmultiup.io', 'eu.org']) {
+    assert.equal(isBannedHost(host), false, host)
   }
 })

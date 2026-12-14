@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { AppError } from '@shared/ipc'
 import type { BuildUpload, ForumTopic } from '@shared/types'
 import { createCache, onClearCaches, type TtlCache } from '../../services/cache'
+import { getSettings } from '../../services/settings'
 import { emptyResult, type AvailabilityProvider, type ProviderContext, type ProviderResult, type TopicRef } from '../provider'
 import { currentSession, fetchHtml, onSessionChange, signedOut } from './client'
 import { RECENT_TAIL_PAGES, TopicPageStore } from './pageCache'
@@ -12,8 +13,10 @@ import { AdaptiveScheduler, assembleBuilds, planOffsets, selectTargetOffsets } f
 
 type TopicPage = ReturnType<typeof parseTopic>
 
-const INITIAL_BURST_PAGES = 24
-const WORKER_LIMIT = 8
+// Kept small on purpose: the scheduler paces requests, these only bound how
+// many pages are queued ahead (see scheduler.ts for the forum's limits).
+const INITIAL_BURST_PAGES = 10
+const WORKER_LIMIT = 3
 const PARTIAL_EVERY_PAGES = 10
 const FLUSH_EVERY_PAGES = 15
 const MAX_THROTTLE_RETRIES = 2
@@ -125,7 +128,7 @@ async function searchForums(query: string, ctx: ProviderContext): Promise<ForumT
 
 function readTopic(url: string, signal: AbortSignal): Promise<TopicPage> {
   return readPage(url, signal, undefined, (html) => {
-    const page = parseTopic(html)
+    const page = parseTopic(html, Date.now(), { uploaders: getSettings().uploaderBadges })
     if (page.loginRequired || page.guest) requireLogin()
     if (page.error) throw new AppError('HTTP', page.error)
     if (!page.signedIn || !page.topic || !page.postCount) {

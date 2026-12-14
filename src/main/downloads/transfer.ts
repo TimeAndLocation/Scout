@@ -5,7 +5,7 @@ import { basename, extname } from 'node:path'
 import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { BROWSER_UA } from '../services/http'
-import { csrinSession, fetchHtml, isSecurityCheck } from '../availability/csrin/client'
+import { csrinSession, csrinUserAgent, fetchHtml, isSecurityCheck } from '../availability/csrin/client'
 import { CSRIN_FORUM } from '../availability/csrin/parser'
 import { isPixeldrainMirror } from '@shared/hosts'
 import { encryptedDns } from '../services/dns'
@@ -102,7 +102,7 @@ function open(hop: Hop, options: TransferOptions, headers: Record<string, string
     session: csrin ? csrinSession() : hosts ? hostsSession() : session.defaultSession
   })
   // The hosts session keeps its own user agent, which matches the page that set its cookies.
-  if (!hosts) request.setHeader('User-Agent', BROWSER_UA)
+  if (!hosts) request.setHeader('User-Agent', csrin ? csrinUserAgent() : BROWSER_UA)
   request.setHeader('Accept', '*/*')
   for (const [name, value] of Object.entries(headers)) request.setHeader(name, value)
   return new Promise((resolve, reject) => {

@@ -2,7 +2,7 @@ import { load, type CheerioAPI, type Cheerio } from 'cheerio'
 import type { AnyNode, Element } from 'domhandler'
 import type { BuildUpload, DownloadLink, ForumTopic, Uploader, UploaderProfile } from '@shared/types'
 import { findPasswords } from '../../../shared/downloads.ts'
-import { privatebinTarget, supportedHost } from '../../../shared/hosts.ts'
+import { isBannedHost, privatebinTarget, supportedHost } from '../../../shared/hosts.ts'
 
 export const CSRIN_ORIGIN = 'https://cs.rin.ru'
 export const CSRIN_FORUM = `${CSRIN_ORIGIN}/forum`
@@ -216,19 +216,18 @@ const FILE_HOSTS = [
   'pixeldrain.com', 'pixeldrain.net', 'pixeldrain.dev', 'pixeldrain.eu', 'pixeldrain.eu.cc',
   'gofile.io', 'gofile.to', 'gofile.me',
   'drive.google.com', 'mediafire.com', 'dropbox.com', 'onedrive.live.com', '1drv.ms', 'archive.org',
-  'buzzheavier.com', 'buzzheavier.net', 'bzzhr.co', 'datanodes.to',
+  'datanodes.to',
   'vikingfile.com', 'vik1ngf1le.online', 'qiwi.gg', 'krakenfiles.com', 'send.cm', 'send.now',
-  'ranoz.gg', 'workupload.com', 'mirrored.to', 'mir.cr', 'rootz.so',
-  'multiup.org', 'multiup.io', 'multiup.eu',
+  'workupload.com', 'mirrored.to', 'mir.cr', 'rootz.so',
   'filecrypt.cc', 'filecrypt.co', 'filecrypt.to', 'pearcrypt.lol', 'keeplinks.org',
   'rinuploads.org', 'privatebin.net', 'privatebin.io', 'privatebin.info', 'bin.disroot.org',
   'pastelink.net', 'rentry.co', 'rentry.org', 'controlc.com', 'justpaste.it', 'paste.ee', 'pastes.io', 'cryptpad.fr',
   'katfile.com', 'katfile.cloud', 'katfile.online', 'rapidgator.net', 'rapidgator.asia',
-  'bowfile.com', 'mixdrop.co', 'mixdrop.top', 'mixdrop.ag', 'mixdrop.bz', 'mixdrop.sb', 'mixdrop.si', 'mixdrop.ps', 'mixdrop.my', 'mixdrop.sn',
-  'uploadhaven.com', 'userscloud.com', 'usersdrive.com', 'zippyshare.com',
+  'mixdrop.co', 'mixdrop.top', 'mixdrop.ag', 'mixdrop.bz', 'mixdrop.sb', 'mixdrop.si', 'mixdrop.ps', 'mixdrop.my', 'mixdrop.sn',
+  'uploadhaven.com', 'userscloud.com', 'zippyshare.com',
   'terabox.com', '1024terabox.com', 'teraboxapp.com', '1024tera.com',
   'mocha.my', 'origrid.io', 'patrins.com', 'appnetica.com', 'internet-archival.xyz',
-  'fuckingfast.co', 'akirabox.com', 'filesyard.com', 'ddownload.com', 'nitroflare.com',
+  'filesyard.com', 'ddownload.com', 'nitroflare.com',
   'turbobit.net', 'hitfile.net', 'megaup.net', 'uploady.io', 'fikper.com',
   'filedot.to', 'filedot.xyz', 'hexload.com', 'drop.download', 'uploadrar.com',
   'upload.ee', 'ufile.io', 'filebin.net', 'files.vc', 'fastupload.io', 'fileditchfiles.me',
@@ -269,6 +268,8 @@ function download(href: string, caption: string, warned: boolean, inUnsafeOverla
   if (!/^https?:$/.test(url.protocol)) return
   const host = url.hostname.replace(/^www\./, '')
   if (/(?:^|\.)(?:steampowered\.com|steamcommunity\.com|steamdb\.info|youtube\.com|youtu\.be|discord\.gg|discord\.com)$/i.test(host)) return
+  // Sites the forum bans linking to (rule 4.11) are never offered.
+  if (isBannedHost(host)) return
   if (/\.(?:png|jpe?g|webp|gif|mp4|nfo|txt)$/i.test(url.pathname)) return
   const attachment = host === 'cs.rin.ru' && url.pathname === '/forum/download/file.php'
   if (host === 'cs.rin.ru') {
@@ -491,7 +492,11 @@ function parseBuilds(
   })
 }
 
-export function parseTopic(html: string, now = Date.now()) {
+/**
+ * `uploaders: false` skips everything about the people who posted (the
+ * uploader badges setting is off) and marks each build `uploaderSkipped`.
+ */
+export function parseTopic(html: string, now = Date.now(), { uploaders = true }: { uploaders?: boolean } = {}) {
   const dom = loadHtml(html)
   const info = pageInfo(dom)
   const title = dom('a.titles, h2.topic-title a').first()
@@ -523,10 +528,11 @@ export function parseTopic(html: string, now = Date.now()) {
         const appId = store?.match(/^https?:\/\/store\.steampowered\.com\/app\/(\d+)\b/i)?.[1]
         if (appId) topic.appId = Number(appId)
       }
-      builds.push(...parseBuilds(dom, body, postId, () => ({
+      const found = parseBuilds(dom, body, postId, () => ({
         postedAt: postDate(dom, container, now),
-        uploader: postAuthor(container, now)
-      })))
+        uploader: uploaders ? postAuthor(container, now) : undefined
+      }))
+      builds.push(...(uploaders ? found : found.map((build) => ({ ...build, uploaderSkipped: true }))))
     }
   }
   return { ...info, topic, builds, postCount: posts.length, firstPostId, lastPostId, offsets: [...offsets].sort((left, right) => left - right) }

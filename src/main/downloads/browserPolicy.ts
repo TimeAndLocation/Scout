@@ -1,4 +1,4 @@
-import { supportedHost } from '../../shared/hosts.ts'
+import { isBannedHost, supportedHost } from '../../shared/hosts.ts'
 import type { BrowserBounds } from '../../shared/types'
 import { safeName } from './safety.ts'
 
@@ -11,16 +11,15 @@ const KNOWN_POPUP_HOSTS = new Set([
   'gofile.io', 'gofile.to', 'gofile.me',
   'drive.google.com', 'drive.usercontent.google.com', 'docs.google.com', 'accounts.google.com',
   'mediafire.com', 'dropbox.com', 'onedrive.live.com', '1drv.ms', 'archive.org',
-  'buzzheavier.com', 'buzzheavier.net', 'bzzhr.co', 'datanodes.to',
+  'datanodes.to',
   'vikingfile.com', 'vik1ngf1le.online', 'qiwi.gg', 'krakenfiles.com', 'send.cm', 'send.now',
-  'ranoz.gg', 'workupload.com', 'mirrored.to', 'mir.cr', 'rootz.so',
-  'multiup.org', 'multiup.io', 'multiup.eu',
+  'workupload.com', 'mirrored.to', 'mir.cr', 'rootz.so',
   'filecrypt.cc', 'filecrypt.co', 'filecrypt.to', 'pearcrypt.lol', 'keeplinks.org',
   'rinuploads.org', 'privatebin.net', 'privatebin.io', 'privatebin.info', 'bin.disroot.org',
   'katfile.com', 'katfile.cloud', 'katfile.online', 'rapidgator.net', 'rapidgator.asia',
-  'bowfile.com', 'mixdrop.co', 'mixdrop.top', 'mixdrop.ag', 'mixdrop.bz', 'mixdrop.sb', 'mixdrop.si',
-  'uploadhaven.com', 'userscloud.com', 'usersdrive.com', 'terabox.com', '1024terabox.com',
-  'mocha.my', 'origrid.io', 'fuckingfast.co', 'akirabox.com', 'filesyard.com',
+  'mixdrop.co', 'mixdrop.top', 'mixdrop.ag', 'mixdrop.bz', 'mixdrop.sb', 'mixdrop.si',
+  'uploadhaven.com', 'userscloud.com', 'terabox.com', '1024terabox.com',
+  'mocha.my', 'origrid.io', 'filesyard.com',
   'ddownload.com', 'nitroflare.com', 'turbobit.net', 'hitfile.net', 'megaup.net', 'uploady.io',
   'fikper.com', 'filedot.to', 'filedot.xyz', 'hexload.com', 'drop.download', 'uploadrar.com',
   'upload.ee', 'ufile.io', 'filebin.net', 'files.vc', 'fastupload.io', 'gigafile.nu',
@@ -30,6 +29,7 @@ const KNOWN_POPUP_HOSTS = new Set([
 
 function isKnownHost(hostname: string): boolean {
   const lower = hostname.toLowerCase().replace(/^www\./, '')
+  if (isBannedHost(lower)) return false
   if (KNOWN_POPUP_HOSTS.has(lower)) return true
   let dot = lower.indexOf('.')
   while (dot !== -1) {

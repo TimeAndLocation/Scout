@@ -7,7 +7,7 @@ labels: host-resolver
 
 ## Host
 
-Which supported host failed? (pixeldrain, gofile, multiup, filecrypt, privatebin, vikingfile, mocha, origrid)
+Which supported host failed? (pixeldrain, gofile, filecrypt, privatebin, vikingfile, mocha, origrid)
 
 ## What happened
 

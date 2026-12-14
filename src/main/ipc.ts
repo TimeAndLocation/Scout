@@ -82,6 +82,7 @@ function settingsPatch(raw: Partial<Settings>): Partial<Settings> {
   if (typeof raw.region === 'string' && /^[a-z]{2}$/.test(raw.region)) patch.region = raw.region
   if (typeof raw.showAdultContent === 'boolean') patch.showAdultContent = raw.showAdultContent
   if (typeof raw.useMockAvailability === 'boolean') patch.useMockAvailability = raw.useMockAvailability
+  if (typeof raw.uploaderBadges === 'boolean') patch.uploaderBadges = raw.uploaderBadges
   if (typeof raw.torrentClient === 'string' && /^[a-z]{2,20}$/.test(raw.torrentClient)) patch.torrentClient = raw.torrentClient
   if (typeof raw.deleteArchives === 'boolean') patch.deleteArchives = raw.deleteArchives
   if (typeof raw.hideEmulatorNotice === 'boolean') patch.hideEmulatorNotice = raw.hideEmulatorNotice

@@ -1,12 +1,11 @@
 // File hosts Scout can turn into real downloads. Pure URL matching, shared by
 // the renderer (to label the Download menu) and the main-process resolvers.
 
-export type HostId = 'pixeldrain' | 'gofile' | 'multiup' | 'filecrypt' | 'privatebin' | 'vikingfile' | 'mocha' | 'origrid'
+export type HostId = 'pixeldrain' | 'gofile' | 'filecrypt' | 'privatebin' | 'vikingfile' | 'mocha' | 'origrid'
 
 export const HOST_NAMES: Record<HostId, string> = {
   pixeldrain: 'pixeldrain',
   gofile: 'gofile',
-  multiup: 'multiup',
   filecrypt: 'filecrypt',
   privatebin: 'privatebin',
   vikingfile: 'vikingfile',
@@ -20,6 +19,50 @@ function parse(raw: string | URL): URL | undefined {
     return new URL(raw)
   } catch {
     return undefined
+  }
+}
+
+/**
+ * Sites cs.rin.ru bans linking to, from the list in forum rule 4.11, plus
+ * ones it has announced it will ban (multiup) and other domains of the same
+ * services. Scout ignores links to them, and its in-app browser treats them
+ * as unknown. Keep this in step with the forum's list.
+ */
+export const BANNED_HOSTS: readonly string[] = [
+  '1cloudfile.com',
+  'akirabox.com', 'akirabox.to',
+  'bowfile.com',
+  'buzzheavier.com', 'buzzheavier.net', 'bzzhr.co', 'bzzhr.to', 'fuckingfast.net', 'fuckingfast.co',
+  'cybar.to', 'gamedrive.org', 'gamedrive.to',
+  'datavaults.co',
+  'devuploads.com',
+  'dodi-repacks.site', 'dodi-repacks.download', 'game-repack.site', 'zovo.ink', 'zovo2.top', 'zovo.to',
+  'elamigosgames.net', 'elamigosgamez.net', 'elamigos-games.net', 'elamigosgames.org', 'elamigos-games.com', 'elamigosweb.net', 'zpaste.net',
+  'file-me.top',
+  'filemirage.com',
+  'fileq.net',
+  'koramaup.com',
+  'multiup.io', 'multiup.org', 'multiup.eu',
+  'nexusgames.to', 'nexus-games.net',
+  'pc-games.eu.org',
+  'ranoz.gg', 'ranoz.com',
+  'repack-games.com',
+  'steam-repacks.net', 'steam-repacks.com',
+  'steamunderground.net',
+  'swiftuploads.com',
+  'usersdrive.com',
+  'worldofpcgames.com'
+]
+const BANNED = new Set(BANNED_HOSTS)
+
+/** True for a banned site or any of its subdomains. */
+export function isBannedHost(hostname: string): boolean {
+  let host = hostname.toLowerCase().replace(/\.$/, '')
+  for (;;) {
+    if (BANNED.has(host)) return true
+    const dot = host.indexOf('.')
+    if (dot < 0) return false
+    host = host.slice(dot + 1)
   }
 }
 
@@ -50,17 +93,6 @@ export function gofileCode(raw: string | URL): string | undefined {
   const url = parse(raw)
   if (!url || !onHost(url, 'gofile.io')) return
   return url.pathname.match(/^\/d\/([A-Za-z0-9-]{4,64})\/?$/)?.[1]
-}
-
-/** multiup file (`/<hash>`, `/download/<hash>/<name>`, `/<lang>/mirror/<hash>`) or project (`/project/<hash>`). */
-export function multiupTarget(raw: string | URL): { kind: 'file' | 'project'; hash: string } | undefined {
-  const url = parse(raw)
-  if (!url || !onHost(url, 'multiup.io', 'multiup.org', 'multiup.eu')) return
-  const path = url.pathname.replace(/^\/(?:en|fr|es|de|it|pt|ru)(?=\/)/, '')
-  const project = path.match(/^\/project\/([a-f0-9]{32})\/?$/i)
-  if (project) return { kind: 'project', hash: project[1].toLowerCase() }
-  const file = path.match(/^\/(?:download\/|mirror\/|download-fast\/)?([a-f0-9]{32})(?:\/[^/]*)?\/?$/i)
-  return file ? { kind: 'file', hash: file[1].toLowerCase() } : undefined
 }
 
 /** filecrypt container id from `/Container/<ID>.html`. */
@@ -110,7 +142,6 @@ export function supportedHost(raw: string | URL): HostId | undefined {
   if (!url) return
   if (pixeldrainTarget(url)) return 'pixeldrain'
   if (gofileCode(url)) return 'gofile'
-  if (multiupTarget(url)) return 'multiup'
   if (filecryptContainer(url)) return 'filecrypt'
   if (privatebinTarget(url)) return 'privatebin'
   if (vikingfileId(url)) return 'vikingfile'
@@ -120,7 +151,7 @@ export function supportedHost(raw: string | URL): HostId | undefined {
 }
 
 /**
- * Order Scout tries mirrors in when a link lists several (multiup, filecrypt):
+ * Order Scout tries mirrors in when a link lists several (filecrypt, privatebin):
  * pixeldrain first because its checksum is checked, then plain-page hosts,
  * then hosts that need a hidden browser window.
  */
@@ -133,13 +164,12 @@ export function mirrorRank(raw: string | URL): number {
   return index < 0 ? Number.POSITIVE_INFINITY : index
 }
 
-/** Host id for a bare domain, as filecrypt and multiup print them. */
+/** Host id for a bare domain, as filecrypt prints them. */
 export function hostIdForDomain(domain: string): HostId | undefined {
   const name = domain.toLowerCase().replace(/[​-‍﻿]/g, '').trim().replace(/^www\./, '')
   const table: Array<[RegExp, HostId]> = [
     [/^pixeldrain\.(?:com|net|dev)$/, 'pixeldrain'],
     [/^gofile\.io$/, 'gofile'],
-    [/^multiup\.(?:io|org|eu)$/, 'multiup'],
     [/^(?:vikingfile\.com|vik1ngf1le\.online)$/, 'vikingfile'],
     [/^mocha\.my$/, 'mocha'],
     [/^origrid\.io$/, 'origrid']

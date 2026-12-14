@@ -419,6 +419,26 @@ export function SettingsPage(): ReactNode {
             />
           </div>
         </div>
+        <div className="setting">
+          <div className="label">
+            <strong>Uploader badges</strong>
+            <p>
+              During a check, reads each poster's rank, post count and join date to rate uploads and pick a one-click
+              download. Off by default because cs.rin.ru asks that tools collecting information about its members be
+              opt-in. Nothing about posters is saved either way.
+            </p>
+          </div>
+          <div className="control">
+            <Switch
+              label="Uploader badges"
+              checked={settings.uploaderBadges}
+              onChange={(uploaderBadges) => {
+                clearAvailabilityCache()
+                void update({ uploaderBadges })
+              }}
+            />
+          </div>
+        </div>
       </section>
 
       <section className="settings-group" id="settings-downloads">

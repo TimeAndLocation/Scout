@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import { path7za } from '7zip-bin'
 import { parseRegQuery } from './torrentDetect.ts'
-import { DEFAULT_PASSWORD } from '../../shared/downloads.ts'
+import { DEFAULT_PASSWORDS } from '../../shared/downloads.ts'
 import { checkedFolder, inside, validateListing, validateUnrarListing } from './safety.ts'
 
 const execFileAsync = promisify(execFile)
@@ -215,7 +215,7 @@ async function emptyFolder(folder: string): Promise<void> {
  */
 export async function extract(archive: string, folder: string, options: ExtractOptions): Promise<string | undefined> {
   const extractor = await extractorFor(archive)
-  const passwords = options.passwords.length ? options.passwords : [DEFAULT_PASSWORD]
+  const passwords = options.passwords.length ? options.passwords : DEFAULT_PASSWORDS
   for (const password of passwords) {
     try {
       const { encrypted } = await listArchive(extractor, archive, password, options.signal)

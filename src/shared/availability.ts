@@ -16,6 +16,16 @@ export function clearUploaders(builds: BuildCandidate[]): BuildCandidate[] {
   return builds.map((build) => ({ ...clearUploader(build), uploads: build.uploads?.map(clearUploader) }))
 }
 
+/** For checks run with uploader badges off: nothing about posters, and say why. */
+export function skipUploader<T extends BuildUpload>(upload: T): T {
+  const { uploader: _uploader, uploaderCleared: _cleared, ...rest } = upload
+  return { ...rest, uploaderSkipped: true } as T
+}
+
+export function skipUploaders(builds: BuildCandidate[]): BuildCandidate[] {
+  return builds.map((build) => ({ ...skipUploader(build), uploads: build.uploads?.map(skipUploader) }))
+}
+
 export function withoutUploaders(result: AvailabilityResult): AvailabilityResult {
   return { ...result, builds: clearUploaders(result.builds) }
 }

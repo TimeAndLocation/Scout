@@ -118,77 +118,6 @@ export function parseGofileContents(json: unknown): GofileResult {
   return { kind: 'files', files: files.sort((left, right) => left.name.localeCompare(right.name, undefined, { numeric: true })) }
 }
 
-// ---------------------------------------------------------------- multiup
-
-export interface Mirror {
-  host: string
-  url: string
-  validity: 'valid' | 'unknown' | 'invalid'
-}
-
-/** The CSRF token multiup's forms need (mirror list, project password). */
-export function parseMultiupCsrf(html: string): string | undefined {
-  return load(html)('input[name="_csrf_token"]').attr('value') || undefined
-}
-
-/** Mirror buttons on `/en/mirror/<hash>` (a POST): `<a nameHost="..." link="..." validity="...">`. */
-export function parseMultiupMirrors(html: string): Mirror[] {
-  const $ = load(html)
-  const mirrors: Mirror[] = []
-  $('a[namehost][link]').each((_, element) => {
-    const host = $(element).attr('namehost')?.trim()
-    const url = $(element).attr('link')?.trim()
-    if (!host || !url || !/^https?:\/\//i.test(url)) return
-    const validity = $(element).attr('validity')
-    mirrors.push({ host, url, validity: validity === 'valid' || validity === 'invalid' ? validity : 'unknown' })
-  })
-  return mirrors
-}
-
-/**
- * Mirrors Scout can resolve, best first. Multiup's validity flag goes first
- * (working, then unchecked, then invalid), then host preference. Invalid ones
- * are kept as a last resort because the flag is often stale.
- */
-export function orderMirrors(mirrors: Mirror[], rank: (url: string) => number): Mirror[] {
-  const order = { valid: 0, unknown: 1, invalid: 2 }
-  return mirrors
-    .filter((mirror) => Number.isFinite(rank(mirror.url)))
-    .sort((left, right) => order[left.validity] - order[right.validity] || rank(left.url) - rank(right.url))
-}
-
-/** File name from the mirror page title, "Mirror list <name> - Mirror Upload - MultiUp.io". */
-export function parseMultiupName(html: string): string | undefined {
-  const title = load(html)('title').text().trim()
-  return title.match(/^(?:Mirror list|Liste d'hébergeurs|Download|Télécharger)\s+(.+?)\s+-\s+(?:Mirror Upload|Upload mirroir)/i)?.[1]
-}
-
-export interface MultiupProject {
-  needsPassword: boolean
-  csrf?: string
-  files: Array<{ url: string; name: string }>
-}
-
-/** `/en/project/<hash>`: a password form, or the list of files. */
-export function parseMultiupProject(html: string, base = 'https://multiup.io/'): MultiupProject {
-  const $ = load(html)
-  const csrf = $('input[name="_csrf_token"]').attr('value') || undefined
-  const needsPassword = $('input[name="password"]').length > 0
-  const files: MultiupProject['files'] = []
-  const seen = new Set<string>()
-  $('a[href*="/download/"]').each((_, element) => {
-    const href = $(element).attr('href')!
-    const url = new URL(href, base)
-    if (!/^\/(?:[a-z]{2}\/)?download\/[a-f0-9]{32}\/[^/]+$/i.test(url.pathname) || url.hostname !== new URL(base).hostname) return
-    if (seen.has(url.pathname)) return
-    seen.add(url.pathname)
-    const title = $(element).attr('title') ?? $(element).text()
-    const name = title.trim().replace(/\s*\(\s*[\d.,]+\s*[KMGT]?i?B\s*\)\s*$/i, '').trim() || decodeURIComponent(url.pathname.split('/').pop()!)
-    files.push({ url: url.href, name })
-  })
-  return { needsPassword: needsPassword && !files.length, csrf, files }
-}
-
 // ---------------------------------------------------------------- filecrypt
 
 export interface FilecryptRow {
@@ -330,7 +259,7 @@ export function parseOrigridPage(html: string, base: string): HostFile & { url: 
 // ---------------------------------------------------------------- privatebin
 
 const PASTE_URL = /https?:\/\/[^\s<>"'`]+/gi
-const PASTE_HOST_ORDER = ['pixeldrain', 'origrid', 'gofile', 'vikingfile', 'mocha', 'multiup', 'filecrypt']
+const PASTE_HOST_ORDER = ['pixeldrain', 'origrid', 'gofile', 'vikingfile', 'mocha', 'filecrypt']
 
 /** Unique HTTP(S) URLs from a decrypted PrivateBin paste's text and anchors, in order. */
 export function extractPrivatebinUrls(bodyText: string, hrefs: string[] = []): string[] {
